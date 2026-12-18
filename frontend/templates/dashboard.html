@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — TruthTrace AI{% endblock %}
+{% block page_heading %}Forensic Operations Dashboard{% endblock %}
+{% block page_subheading %}Real-time overview of investigations, evidence integrity, and local AI agents{% endblock %}
+
+{% block head_scripts %}
+<script src="/static/js/dashboard.js" defer></script>
+{% endblock %}
+
+{% block content %}
+<div id="ollama-warning-banner" class="alert alert-warning" style="display:none;"></div>
+
+<section class="kpi-grid">
+    <div class="card">
+        <div class="kpi-label">Total Investigations</div>
+        <div class="kpi-value kpi-accent" id="kpi-total">0</div>
+    </div>
+    <div class="card">
+        <div class="kpi-label">Preserved Evidence Files</div>
+        <div class="kpi-value" id="kpi-files">0</div>
+    </div>
+    <div class="card">
+        <div class="kpi-label">Completed Cases</div>
+        <div class="kpi-value" id="kpi-completed">0</div>
+    </div>
+    <div class="card">
+        <div class="kpi-label">Pending / Running</div>
+        <div class="kpi-value" id="kpi-pending">0</div>
+    </div>
+    <div class="card">
+        <div class="kpi-label">Cases With Indicators</div>
+        <div class="kpi-value" id="kpi-suspicious">0</div>
+    </div>
+</section>
+
+<div class="grid-2">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Evidence Media Distribution</h2>
+        </div>
+        <div style="height:240px;">
+            <canvas id="mediaChart"></canvas>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Forensic Agent Activity</h2>
+        </div>
+        <div id="agent-activity-list"></div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Recent Investigation History</h2>
+        <a href="/history" class="btn btn-sm">View All</a>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Media</th>
+                    <th>Status</th>
+                    <th>Assessment</th>
+                    <th>Indicators</th>
+                    <th>Created</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="recent-investigations-body">
+                <tr><td colspan="7" style="color:var(--text-secondary);">Loading investigations...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

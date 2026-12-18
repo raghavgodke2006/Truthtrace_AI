@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Investigation {{ investigation_id }} — TruthTrace AI{% endblock %}
+{% block page_heading %}Forensic Investigation Workspace{% endblock %}
+{% block page_subheading %}Live multi-agent execution progress, technical visualizations, and synthesis report{% endblock %}
+
+{% block head_scripts %}
+<script src="/static/js/investigation_detail.js" defer></script>
+{% endblock %}
+
+{% block content %}
+<div id="investigation-root" data-investigation-id="{{ investigation_id }}">
+    <div class="card" style="margin-bottom:1.25rem;">
+        <div class="card-header" style="flex-wrap:wrap;">
+            <div>
+                <h2 id="inv-title" class="card-title" style="font-size:1.25rem;">Loading investigation...</h2>
+                <div style="font-size:0.82rem; color:var(--text-secondary); margin-top:0.25rem;">
+                    ID: <span class="mono" id="inv-id">{{ investigation_id }}</span>
+                </div>
+            </div>
+            <div style="display:flex; gap:0.55rem; flex-wrap:wrap;">
+                <button class="btn btn-sm" id="verify-integrity-btn" type="button">Verify SHA-256 Integrity</button>
+                <button class="btn btn-sm" id="rerun-btn" type="button">Rerun Agents</button>
+                <a class="btn btn-primary btn-sm" id="download-pdf-btn" href="/api/investigations/{{ investigation_id }}/report/download">Download PDF Report</a>
+            </div>
+        </div>
+        <div id="inv-meta-strip" style="display:flex; gap:0.85rem; flex-wrap:wrap; align-items:center;"></div>
+        <div id="integrity-banner" class="alert alert-info" style="display:none; margin-top:0.85rem;"></div>
+    </div>
+
+    <!-- Live Agent Progress Pipeline -->
+    <section class="card" style="margin-bottom:1.25rem;">
+        <div class="card-header">
+            <h3 class="card-title">Multi-Agent Execution Pipeline</h3>
+            <span id="live-status-pill" class="badge badge-neutral">Connecting...</span>
+        </div>
+        <div class="agent-grid" id="agent-pipeline-grid"></div>
+    </section>
+
+    <!-- Evidence & Assessment Overview -->
+    <div class="grid-2">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Original Evidence &amp; Visualizations</h3>
+            </div>
+            <div id="media-viewer-box"></div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Overall Evidence Assessment</h3>
+            </div>
+            <div id="assessment-box">
+                <p style="color:var(--text-secondary);">Waiting for Evidence Synthesizer Agent...</p>
+            </div>
+            <div style="height:210px; margin-top:1rem;">
+                <canvas id="indicatorChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Agent-Wise Detailed Findings Tabs -->
+    <section class="card">
+        <div class="card-header">
+            <h3 class="card-title">Agent-Wise Forensic Findings &amp; Technical Measurements</h3>
+        </div>
+        <div class="tabs" id="findings-tabs">
+            <button class="tab-btn active" data-tab="tab-synthesis" type="button">Evidence Synthesizer</button>
+            <button class="tab-btn" data-tab="tab-image" type="button">Image Forensics</button>
+            <button class="tab-btn" data-tab="tab-audio" type="button">Audio Forensics</button>
+            <button class="tab-btn" data-tab="tab-metadata" type="button">Metadata</button>
+            <button class="tab-btn" data-tab="tab-sources" type="button">Source Verification</button>
+            <button class="tab-btn" data-tab="tab-custody" type="button">Chain of Custody</button>
+        </div>
+
+        <div class="tab-panel active" id="tab-synthesis"></div>
+        <div class="tab-panel" id="tab-image"></div>
+        <div class="tab-panel" id="tab-audio"></div>
+        <div class="tab-panel" id="tab-metadata"></div>
+        <div class="tab-panel" id="tab-sources"></div>
+        <div class="tab-panel" id="tab-custody"></div>
+    </section>
+
+    <div class="alert alert-info" style="margin-top:1.25rem; font-size:0.82rem;">
+        TruthTrace AI is an investigative assistance platform. Its findings are based on available technical indicators and supporting information. Results are not conclusive proof of authenticity or manipulation and should not replace expert forensic examination.
+    </div>
+</div>
+{% endblock %}

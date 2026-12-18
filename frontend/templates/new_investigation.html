@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}New Investigation — TruthTrace AI{% endblock %}
+{% block page_heading %}New Digital Evidence Investigation{% endblock %}
+{% block page_subheading %}Upload suspicious media, preserve cryptographic hashes, and launch multi-agent analysis{% endblock %}
+
+{% block head_scripts %}
+<script src="/static/js/new_investigation.js" defer></script>
+{% endblock %}
+
+{% block content %}
+<div class="alert alert-info">
+    <strong>Evidence Integrity Policy:</strong> Uploaded media is hashed (SHA-256) and stored read-only in the Evidence Vault. All forensic agents run on isolated working copies and never modify original files.
+</div>
+
+<form id="new-investigation-form" class="card">
+    <div class="form-group">
+        <label class="form-label" for="title">Investigation Title *</label>
+        <input class="form-control" id="title" name="title" type="text" required placeholder="e.g., Viral Press Conference Clip Verification">
+    </div>
+
+    <div class="form-group">
+        <label class="form-label" for="description">Case Description / Context</label>
+        <textarea class="form-control" id="description" name="description" rows="3" placeholder="Describe where the media originated, suspected edits, or context..."></textarea>
+    </div>
+
+    <div class="grid-2">
+        <div class="form-group">
+            <label class="form-label" for="claims_text">Suspicious Online Claims (Optional)</label>
+            <textarea class="form-control" id="claims_text" name="claims_text" rows="4" placeholder="Paste the claim accompanying this image, video, or audio recording..."></textarea>
+        </div>
+
+        <div class="form-group">
+            <label class="form-label" for="urls_text">Source URLs to Check (One per line, Optional)</label>
+            <textarea class="form-control" id="urls_text" name="urls_text" rows="4" placeholder="https://example.org/news-article&#10;https://official-site.gov/statement"></textarea>
+        </div>
+    </div>
+
+    <div class="form-group">
+        <label class="form-label">Upload Evidence File (Max {{ max_upload_mb }} MB) *</label>
+        <div class="dropzone" id="dropzone">
+            <input type="file" id="file-input" name="file" hidden accept=".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.mp4,.mov,.avi,.mkv,.webm,.wav,.mp3,.flac,.ogg,.m4a,.aac">
+            <p style="font-size:1rem; font-weight:600; margin-bottom:0.35rem;">Drag &amp; drop an image, video, or audio file here</p>
+            <p style="font-size:0.84rem; color:var(--text-secondary);">or click to browse supported formats (JPG, PNG, WEBP, MP4, MOV, AVI, MKV, WEBM, WAV, MP3, FLAC, OGG, M4A)</p>
+        </div>
+        <div id="file-preview-box" class="card" style="display:none; margin-top:0.85rem; background:var(--bg-secondary);"></div>
+    </div>
+
+    <div id="upload-error" class="alert alert-warning" style="display:none;"></div>
+
+    <div style="display:flex; gap:0.8rem; align-items:center;">
+        <button type="submit" class="btn btn-primary" id="submit-btn">Start Multi-Agent Investigation</button>
+        <span id="submit-status" style="color:var(--text-secondary); font-size:0.88rem;"></span>
+    </div>
+</form>
+{% endblock %}

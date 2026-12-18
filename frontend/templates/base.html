@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}TruthTrace AI — Digital Forensics Platform{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+    <script src="/static/js/app.js" defer></script>
+    {% block head_scripts %}{% endblock %}
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+        <div class="brand">
+            <div class="brand-icon">TT</div>
+            <div>
+                <div class="brand-title">TruthTrace AI</div>
+                <div class="brand-sub">Digital Forensics</div>
+            </div>
+        </div>
+
+        <nav class="nav-links">
+            <a href="/" class="nav-link {% if active_page == 'dashboard' %}active{% endif %}">Dashboard</a>
+            <a href="/new" class="nav-link {% if active_page == 'new' %}active{% endif %}">New Investigation</a>
+            <a href="/vault" class="nav-link {% if active_page == 'vault' %}active{% endif %}">Evidence Vault</a>
+            <a href="/history" class="nav-link {% if active_page == 'history' %}active{% endif %}">Investigation History</a>
+            <a href="/settings" class="nav-link {% if active_page == 'settings' %}active{% endif %}">Settings &amp; Ollama</a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div style="color: var(--text-secondary); margin-bottom: 0.35rem;">Local AI Engine</div>
+            <div id="sidebar-ollama-status">
+                <span class="badge badge-neutral">Checking Ollama...</span>
+            </div>
+        </div>
+    </aside>
+
+    <div class="main-content">
+        <header class="topbar">
+            <div style="display:flex; align-items:center; gap:0.75rem;">
+                <button class="btn btn-sm mobile-menu-btn" id="mobile-menu-toggle" type="button">Menu</button>
+                <div class="topbar-title">
+                    <h1>{% block page_heading %}TruthTrace AI{% endblock %}</h1>
+                    <p>{% block page_subheading %}Multi-Agent Digital Evidence Investigation Platform{% endblock %}</p>
+                </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:0.65rem;">
+                <span id="topbar-ollama-pill" class="badge badge-neutral">Ollama: checking</span>
+                <a href="/new" class="btn btn-primary btn-sm">+ New Investigation</a>
+            </div>
+        </header>
+
+        <main class="page-body">
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Investigation History — TruthTrace AI{% endblock %}
+{% block page_heading %}Investigation History{% endblock %}
+{% block page_subheading %}Search, filter, reopen past cases, and download forensic PDF reports{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom:1.25rem;">
+    <div style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:end;">
+        <div style="flex:2; min-width:220px;">
+            <label class="form-label" for="search-input">Search Cases</label>
+            <input class="form-control" id="search-input" type="text" placeholder="Search by title, ID, claim, or description...">
+        </div>
+        <div style="flex:1; min-width:150px;">
+            <label class="form-label" for="filter-media">Media Type</label>
+            <select class="form-control" id="filter-media">
+                <option value="all">All Media</option>
+                <option value="image">Image</option>
+                <option value="video">Video</option>
+                <option value="audio">Audio</option>
+            </select>
+        </div>
+        <div style="flex:1; min-width:150px;">
+            <label class="form-label" for="filter-status">Status</label>
+            <select class="form-control" id="filter-status">
+                <option value="all">All Statuses</option>
+                <option value="completed">Completed</option>
+                <option value="partially_completed">Partially Completed</option>
+                <option value="running">Running</option>
+                <option value="pending">Pending</option>
+                <option value="failed">Failed</option>
+            </select>
+        </div>
+        <button class="btn btn-primary" id="apply-filters-btn" type="button">Filter</button>
+    </div>
+</div>
+
+<div class="card">
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Investigation Title</th>
+                    <th>Filename</th>
+                    <th>Media</th>
+                    <th>Status</th>
+                    <th>Assessment</th>
+                    <th>Indicators</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="history-table-body">
+                <tr><td colspan="8" style="color:var(--text-secondary);">Loading history...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    async function loadHistory() {
+        const q = encodeURIComponent(document.getElementById("search-input").value.trim());
+        const media = document.getElementById("filter-media").value;
+        const status = document.getElementById("filter-status").value;
+        const data = await window.TruthTrace.apiFetch(`/api/investigations?search=${q}&media_type=${media}&status=${status}`);
+        const tbody = document.getElementById("history-table-body");
+        if (!data.items.length) {
+            tbody.innerHTML = '<tr><td colspan="8" style="color:var(--text-secondary);">No matching investigations found.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = data.items.map(item => `
+            <tr>
+                <td>
+                    <strong>${window.TruthTrace.escapeHtml(item.title)}</strong><br>
+                    <small class="mono" style="color:var(--text-muted);">${item.id.slice(0, 8)}...</small>
+                </td>
+                <td>${window.TruthTrace.escapeHtml(item.original_filename || '-')}</td>
+                <td><span class="badge badge-neutral">${item.media_type}</span></td>
+                <td><span class="badge badge-${item.status}">${item.status.replace('_', ' ')}</span></td>
+                <td>${window.TruthTrace.escapeHtml((item.overall_assessment || 'pending').replace(/_/g, ' '))}</td>
+                <td>${item.suspicious_indicator_count}</td>
+                <td>${window.TruthTrace.formatDate(item.created_at)}</td>
+                <td style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                    <a class="btn btn-sm" href="/investigations/${item.id}">Open</a>
+                    <a class="btn btn-sm" href="/api/investigations/${item.id}/report/download">PDF</a>
+                </td>
+            </tr>
+        `).join("");
+    }
+
+    document.getElementById("apply-filters-btn").addEventListener("click", loadHistory);
+    document.getElementById("search-input").addEventListener("keydown", (e) => { if (e.key === "Enter") loadHistory(); });
+    loadHistory();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Settings & System Health — TruthTrace AI{% endblock %}
+{% block page_heading %}Settings &amp; Local AI Configuration{% endblock %}
+{% block page_subheading %}Manage Ollama local LLM selection, forensic tool status, storage, and database backups{% endblock %}
+
+{% block content %}
+<div class="grid-2">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Ollama Local AI Configuration</h2>
+            <span id="settings-ollama-badge" class="badge badge-neutral">Checking...</span>
+        </div>
+        <div id="ollama-details-box" style="margin-bottom:1rem; font-size:0.9rem; color:var(--text-secondary);"></div>
+
+        <form id="ollama-config-form">
+            <div class="form-group">
+                <label class="form-label" for="ollama-base-url">Ollama Base URL</label>
+                <input class="form-control" id="ollama-base-url" type="text" placeholder="http://localhost:11434">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="ollama-model-select">Selected Local Model</label>
+                <input class="form-control" id="ollama-model-select" list="installed-models-datalist" type="text" placeholder="e.g., llama3.1:8b">
+                <datalist id="installed-models-datalist"></datalist>
+            </div>
+            <button class="btn btn-primary" type="submit">Save Ollama Configuration</button>
+            <span id="ollama-save-msg" style="margin-left:0.65rem; font-size:0.85rem;"></span>
+        </form>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">Forensic Tools &amp; System Health</h2>
+            <button class="btn btn-sm" id="backup-db-btn" type="button">Backup SQLite DB</button>
+        </div>
+        <div id="system-health-box" style="font-size:0.9rem;">Loading system health...</div>
+        <div id="backup-status-msg" style="margin-top:0.75rem; font-size:0.85rem; color:var(--cyan);"></div>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    async function loadSettings() {
+        const health = await window.TruthTrace.apiFetch("/api/system/health");
+        const ol = health.ollama;
+        const badge = document.getElementById("settings-ollama-badge");
+        badge.className = `badge ${ol.connected && ol.model_available ? 'badge-online' : 'badge-offline'}`;
+        badge.textContent = ol.connected ? (ol.model_available ? 'Ready' : 'Model Missing') : 'Offline';
+
+        document.getElementById("ollama-base-url").value = ol.base_url;
+        document.getElementById("ollama-model-select").value = ol.configured_model;
+        document.getElementById("installed-models-datalist").innerHTML = (ol.installed_models || [])
+            .map(m => `<option value="${window.TruthTrace.escapeHtml(m)}">`).join("");
+
+        let guidanceHtml = "";
+        if (ol.guidance) {
+            guidanceHtml = `
+                <div class="alert alert-warning" style="margin-top:0.75rem;">
+                    <strong>Setup Guidance:</strong>
+                    <ul class="bullet-list" style="margin-top:0.35rem;">
+                        ${ol.guidance.install_steps.map(s => `<li>${window.TruthTrace.escapeHtml(s)}</li>`).join("")}
+                    </ul>
+                </div>
+            `;
+        }
+
+        document.getElementById("ollama-details-box").innerHTML = `
+            <p><strong>Installed Models:</strong> ${(ol.installed_models && ol.installed_models.length) ? ol.installed_models.join(", ") : "None detected"}</p>
+            <p><strong>Recommended Models:</strong> ${(ol.recommended_models || []).join(", ")}</p>
+            ${ol.error ? `<p style="color:#fb7185; margin-top:0.35rem;">${window.TruthTrace.escapeHtml(ol.error)}</p>` : ""}
+            ${guidanceHtml}
+        `;
+
+        const st = health.storage;
+        const tools = health.tools;
+        const cfg = health.config;
+        document.getElementById("system-health-box").innerHTML = `
+            <table>
+                <tbody>
+                    <tr><th>FFmpeg Binary</th><td class="mono">${window.TruthTrace.escapeHtml(tools.ffmpeg || 'Not found (PyAV fallback active)')}</td></tr>
+                    <tr><th>FFprobe Binary</th><td class="mono">${window.TruthTrace.escapeHtml(tools.ffprobe || 'PyAV stream prober active')}</td></tr>
+                    <tr><th>ExifTool Binary</th><td class="mono">${window.TruthTrace.escapeHtml(tools.exiftool || 'ExifRead/Pillow active (optional CLI)')}</td></tr>
+                    <tr><th>Evidence Vault Size</th><td>${window.TruthTrace.formatBytes(st.evidence_bytes)}</td></tr>
+                    <tr><th>Analysis Artifacts</th><td>${window.TruthTrace.formatBytes(st.analysis_bytes)}</td></tr>
+                    <tr><th>PDF Reports</th><td>${window.TruthTrace.formatBytes(st.reports_bytes)}</td></tr>
+                    <tr><th>Disk Free Space</th><td>${st.disk_free_gb} GB / ${st.disk_total_gb} GB</td></tr>
+                    <tr><th>Max Upload / Video Frames</th><td>${cfg.max_upload_size_mb} MB / ${cfg.video_max_sampled_frames} frames</td></tr>
+                    <tr><th>Agent Timeout / Retries</th><td>${cfg.agent_timeout_seconds}s / ${cfg.agent_max_retries} retry</td></tr>
+                </tbody>
+            </table>
+        `;
+    }
+
+    document.getElementById("ollama-config-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const model = document.getElementById("ollama-model-select").value.trim();
+        const base_url = document.getElementById("ollama-base-url").value.trim();
+        const res = await window.TruthTrace.apiFetch("/api/system/ollama/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model, base_url }),
+        });
+        document.getElementById("ollama-save-msg").textContent = res.updated ? "Saved!" : "Failed";
+        loadSettings();
+        window.TruthTrace.refreshOllamaBadge();
+    });
+
+    document.getElementById("backup-db-btn").addEventListener("click", async () => {
+        const res = await window.TruthTrace.apiFetch("/api/system/backup", { method: "POST" });
+        document.getElementById("backup-status-msg").textContent =
+            `Backup saved: ${res.filename} (${window.TruthTrace.formatBytes(res.size_bytes)})`;
+    });
+
+    loadSettings();
+});
+</script>
+{% endblock %}

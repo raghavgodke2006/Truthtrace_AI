@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Evidence Vault — TruthTrace AI{% endblock %}
+{% block page_heading %}Digital Evidence Vault{% endblock %}
+{% block page_subheading %}Immutable original evidence repository, SHA-256 verification, and chain-of-custody logs{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom:1.25rem;">
+    <div class="card-header">
+        <h2 class="card-title">Preserved Evidence Items</h2>
+        <button class="btn btn-sm" id="refresh-vault-btn" type="button">Refresh Vault</button>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Filename</th>
+                    <th>Media</th>
+                    <th>Size</th>
+                    <th>SHA-256 Hash</th>
+                    <th>Integrity</th>
+                    <th>Uploaded (UTC)</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="vault-table-body">
+                <tr><td colspan="7" style="color:var(--text-secondary);">Loading Evidence Vault...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card" id="custody-modal-card" style="display:none;">
+    <div class="card-header">
+        <h3 class="card-title">Chain-of-Custody Log</h3>
+        <button class="btn btn-sm" onclick="document.getElementById('custody-modal-card').style.display='none'" type="button">Close</button>
+    </div>
+    <div id="custody-log-content"></div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    async function loadVault() {
+        const tbody = document.getElementById("vault-table-body");
+        const data = await window.TruthTrace.apiFetch("/api/vault");
+        if (!data.items.length) {
+            tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-secondary);">No evidence items preserved yet.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = data.items.map(item => `
+            <tr>
+                <td>
+                    <strong>${window.TruthTrace.escapeHtml(item.original_filename)}</strong><br>
+                    <small style="color:var(--text-muted);">${window.TruthTrace.escapeHtml(item.investigation_title)}</small>
+                </td>
+                <td><span class="badge badge-neutral">${item.media_type}</span></td>
+                <td>${window.TruthTrace.formatBytes(item.file_size_bytes)}</td>
+                <td class="mono" style="max-width:220px;">${item.sha256_hash}</td>
+                <td><span class="badge badge-${item.integrity_status}">${item.integrity_status}</span></td>
+                <td>${window.TruthTrace.formatDate(item.uploaded_at)}</td>
+                <td style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                    <button class="btn btn-sm" onclick="verifyEvidence('${item.evidence_id}')">Verify Hash</button>
+                    <button class="btn btn-sm" onclick="viewCustody('${item.evidence_id}')">Custody</button>
+                    <a class="btn btn-sm" href="/investigations/${item.investigation_id}">Open Case</a>
+                </td>
+            </tr>
+        `).join("");
+    }
+
+    window.verifyEvidence = async (evidenceId) => {
+        const res = await window.TruthTrace.apiFetch(`/api/vault/${evidenceId}/verify`, { method: "POST" });
+        alert(`Integrity check: ${res.integrity_status.toUpperCase()}\nExpected: ${res.expected_sha256}\nActual: ${res.actual_sha256 || 'MISSING'}`);
+        loadVault();
+    };
+
+    window.viewCustody = async (evidenceId) => {
+        const res = await window.TruthTrace.apiFetch(`/api/vault/${evidenceId}/custody`);
+        const card = document.getElementById("custody-modal-card");
+        const box = document.getElementById("custody-log-content");
+        card.style.display = "block";
+        box.innerHTML = `
+            <p style="margin-bottom:0.75rem;"><strong>Evidence ID:</strong> <span class="mono">${res.evidence_id}</span> | <strong>SHA-256:</strong> <span class="mono">${res.sha256_hash}</span></p>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Time (UTC)</th><th>Event</th><th>Actor</th><th>Details</th></tr></thead>
+                    <tbody>
+                        ${res.events.map(e => `
+                            <tr>
+                                <td>${window.TruthTrace.formatDate(e.created_at)}</td>
+                                <td><span class="badge badge-info">${window.TruthTrace.escapeHtml(e.event_type)}</span></td>
+                                <td>${window.TruthTrace.escapeHtml(e.actor)}</td>
+                                <td class="mono">${window.TruthTrace.escapeHtml(JSON.stringify(e.details || {}))}</td>
+                            </tr>
+                        `).join("")}
+                    </tbody>
+                </table>
+            </div>
+        `;
+        card.scrollIntoView({ behavior: "smooth" });
+    };
+
+    document.getElementById("refresh-vault-btn").addEventListener("click", loadVault);
+    loadVault();
+});
+</script>
+{% endblock %}

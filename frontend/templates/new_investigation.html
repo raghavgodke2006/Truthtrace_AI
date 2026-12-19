@@ -12,7 +12,7 @@
     <strong>Evidence Integrity Policy:</strong> Uploaded media is hashed (SHA-256) and stored read-only in the Evidence Vault. All forensic agents run on isolated working copies and never modify original files.
 </div>
 
-<form id="new-investigation-form" class="card">
+<form id="new-investigation-form" class="card" data-max-upload-bytes="{{ max_upload_mb * 1024 * 1024 }}">
     <div class="form-group">
         <label class="form-label" for="title">Investigation Title *</label>
         <input class="form-control" id="title" name="title" type="text" required placeholder="e.g., Viral Press Conference Clip Verification">
@@ -43,6 +43,9 @@
             <p style="font-size:0.84rem; color:var(--text-secondary);">or click to browse supported formats (JPG, PNG, WEBP, MP4, MOV, AVI, MKV, WEBM, WAV, MP3, FLAC, OGG, M4A)</p>
         </div>
         <div id="file-preview-box" class="card" style="display:none; margin-top:0.85rem; background:var(--bg-secondary);"></div>
+        <p style="font-size:0.82rem; color:var(--text-secondary); margin-top:0.5rem;">
+            Audio analysis supports recordings up to {{ max_audio_hours }} hours. Optional transcription is attempted only when the full recording is no longer than {{ transcription_max_seconds }} seconds; longer recordings still receive full signal-level analysis.
+        </p>
     </div>
 
     <div id="upload-error" class="alert alert-warning" style="display:none;"></div>

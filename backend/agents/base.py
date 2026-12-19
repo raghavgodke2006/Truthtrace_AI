@@ -27,6 +27,7 @@ class AgentContext:
     sampled_frames: List[Dict[str, Any]] = field(default_factory=list)
     extracted_audio_path: Optional[Path] = None
     video_probe_info: Dict[str, Any] = field(default_factory=dict)
+    video_audio_error: Optional[str] = None
 
     # Populated before Source Verification / Evidence Synthesizer
     prior_agent_outputs: Dict[str, Dict[str, Any]] = field(default_factory=dict)

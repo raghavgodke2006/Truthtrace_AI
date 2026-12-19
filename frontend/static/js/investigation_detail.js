@@ -27,7 +27,13 @@ document.addEventListener("DOMContentLoaded", () => {
                     <span class="badge badge-${a.status}">${a.status.replace('_', ' ')}</span>
                 </div>
                 <p style="font-size:0.8rem; color:var(--text-secondary); min-height:2.4rem;">
-                    ${window.TruthTrace.escapeHtml(a.summary || (a.status === 'running' ? 'Analyzing evidence...' : 'Waiting in queue...'))}
+                        ${window.TruthTrace.escapeHtml(
+                            a.status === 'running'
+                                ? 'Analyzing evidence...'
+                                : a.status === 'pending'
+                                    ? 'Waiting in the investigation queue...'
+                                    : (a.summary || '-')
+                        )}
                 </p>
                 <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.4rem;">
                     ${a.duration_ms ? `Duration: ${a.duration_ms} ms` : ''}
@@ -44,11 +50,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const pill = document.getElementById("live-status-pill");
         pill.className = `badge badge-${data.status}`;
-        pill.textContent = data.status.replace("_", " ");
+        pill.textContent = data.job_status === "queued" && data.status === "pending"
+            ? "queued"
+            : data.status.replace("_", " ");
 
         const ev = data.evidence;
         document.getElementById("inv-meta-strip").innerHTML = `
-            <span class="badge badge-${data.status}">${data.status.replace('_', ' ')}</span>
+            <span class="badge badge-${data.status}">${data.job_status === "queued" && data.status === "pending" ? "queued" : data.status.replace('_', ' ')}</span>
             <span class="badge badge-neutral">${data.media_type}</span>
             ${ev ? `<span class="badge badge-${ev.integrity_status}">Integrity: ${ev.integrity_status}</span>` : ''}
             ${ev ? `<span style="font-size:0.82rem; color:var(--text-secondary);">File: <strong>${window.TruthTrace.escapeHtml(ev.original_filename)}</strong> (${window.TruthTrace.formatBytes(ev.file_size_bytes)})</span>` : ''}
@@ -135,12 +143,22 @@ document.addEventListener("DOMContentLoaded", () => {
                 <span class="badge badge-${data.confidence_level || 'neutral'}">Confidence: ${data.confidence_level || 'N/A'} (${score})</span>
                 <span class="badge badge-info">Assessment: ${(data.overall_assessment || 'pending').replace(/_/g, ' ')}</span>
                 <span class="badge ${data.ai_synthesis_available ? 'badge-online' : 'badge-pending'}">
-                    ${data.ai_synthesis_available ? `Ollama: ${data.ollama_model_used}` : 'Non-LLM Fallback'}
+                    ${data.ai_synthesis_available
+                        ? `Ollama used: ${window.TruthTrace.escapeHtml(data.ollama_model_used || 'model unavailable')}`
+                        : synth.ollama_attempted_model
+                            ? `Ollama attempted: ${window.TruthTrace.escapeHtml(synth.ollama_attempted_model)}; fallback used`
+                            : 'Non-LLM Fallback'}
                 </span>
             </div>
+            ${!data.ai_synthesis_available && synth.ollama_generation_error
+                ? `<p class="alert alert-warning" style="font-size:0.82rem;">Ollama synthesis did not complete: ${window.TruthTrace.escapeHtml(synth.ollama_generation_error)}</p>`
+                : ''}
             <p style="font-size:0.92rem; color:var(--text-primary); margin-bottom:0.75rem;">
                 ${window.TruthTrace.escapeHtml(data.summary_text || 'Processing agents...')}
             </p>
+            ${data.job_error
+                ? `<p class="alert alert-warning" style="font-size:0.82rem;">Background job error: ${window.TruthTrace.escapeHtml(data.job_error)}</p>`
+                : ''}
             <div style="font-size:0.83rem; color:var(--text-secondary);">
                 Total Technical Indicators Flagged: <strong>${data.suspicious_indicator_count}</strong>
             </div>
@@ -286,6 +304,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function renderGenericAgentTab(agent) {
         if (!agent) return '<p style="color:var(--text-secondary);">Agent data unavailable.</p>';
+        if (agent.status === "pending" || agent.status === "running") {
+            return `<p style="color:var(--text-secondary);">${agent.status === "pending" ? "Queued for analysis." : "Analysis is running."} Previous output is not presented as current findings.</p>`;
+        }
         const out = agent.output_json || {};
         const meas = out.measurements || {};
         return `
@@ -301,8 +322,12 @@ document.addEventListener("DOMContentLoaded", () => {
     function renderTabs(data) {
         const agentMap = Object.fromEntries((data.agents || []).map(a => [a.agent_name, a]));
         const synth = data.synthesis_payload || {};
+        const synthAgent = agentMap.evidence_synthesizer;
 
         document.getElementById("tab-synthesis").innerHTML = `
+            ${synthAgent && ["pending", "running"].includes(synthAgent.status)
+                ? `<p style="color:var(--text-secondary);">Synthesis ${synthAgent.status === "pending" ? "is queued." : "is running."} Previous synthesis is not presented as current.</p>`
+                : `
             ${renderListSection("Observed Facts (From Forensic Agents)", synth.observed_facts)}
             ${renderListSection("AI Interpretations (Local Ollama Assessment)", synth.ai_interpretations)}
             ${renderListSection("Supporting / Agreements", synth.agreements)}
@@ -310,6 +335,7 @@ document.addEventListener("DOMContentLoaded", () => {
             ${renderListSection("Missing Evidence", synth.missing_evidence)}
             ${renderListSection("Limitations", synth.limitations)}
             ${renderListSection("Recommended Next Investigative Steps", synth.recommended_next_steps)}
+            `}
         ` || '<p style="color:var(--text-secondary);">Synthesis pending...</p>';
 
         document.getElementById("tab-image").innerHTML = renderGenericAgentTab(agentMap.image_forensics);
@@ -317,23 +343,31 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const metaRec = (data.metadata_records || [])[0];
         let metaHtml = renderGenericAgentTab(agentMap.metadata_analysis);
-        if (metaRec && metaRec.exif_data && Object.keys(metaRec.exif_data).length) {
-            metaHtml += `<h4 style="margin:0.9rem 0 0.4rem; color:var(--cyan);">Extracted EXIF Tags</h4>
-            <div class="table-wrap"><table><thead><tr><th>Tag</th><th>Value</th></tr></thead><tbody>
-                ${Object.entries(metaRec.exif_data).map(([k, v]) => `<tr><td>${window.TruthTrace.escapeHtml(k)}</td><td class="mono">${window.TruthTrace.escapeHtml(v)}</td></tr>`).join("")}
-            </tbody></table></div>`;
+        if (metaRec) {
+            if (data.media_type === "image" && (!metaRec.exif_data || !Object.keys(metaRec.exif_data).length)) {
+                const extractionErrors = agentMap.metadata_analysis?.output_json?.measurements?.extraction_errors || [];
+                metaHtml += extractionErrors.length
+                    ? `<p style="color:var(--text-secondary);">EXIF extraction was incomplete; review the warnings above. No conclusion can be drawn from missing tags.</p>`
+                    : `<p style="color:var(--text-secondary);">Metadata analysis completed; no EXIF tags were present. Messaging apps and social platforms commonly remove EXIF. File format, dimensions, and hash results are shown above.</p>`;
+            } else if (metaRec.exif_data && Object.keys(metaRec.exif_data).length) {
+                metaHtml += `<h4 style="margin:0.9rem 0 0.4rem; color:var(--cyan);">Extracted EXIF Tags</h4>
+                <div class="table-wrap"><table><thead><tr><th>Tag</th><th>Value</th></tr></thead><tbody>
+                    ${Object.entries(metaRec.exif_data).map(([k, v]) => `<tr><td>${window.TruthTrace.escapeHtml(k)}</td><td class="mono">${window.TruthTrace.escapeHtml(v)}</td></tr>`).join("")}
+                </tbody></table></div>`;
+            }
         }
         document.getElementById("tab-metadata").innerHTML = metaHtml;
 
         let srcHtml = renderGenericAgentTab(agentMap.source_verification);
         if (data.source_records && data.source_records.length) {
-            srcHtml += `<h4 style="margin:0.9rem 0 0.4rem; color:var(--cyan);">Retrieved Source Records</h4>
-            <div class="table-wrap"><table><thead><tr><th>URL</th><th>Fetch Status</th><th>Stance</th><th>Title &amp; Reliability</th></tr></thead><tbody>
+            srcHtml += `<h4 style="margin:0.9rem 0 0.4rem; color:var(--cyan);">Retrieved Sources (Automated Cue Review)</h4>
+            <p style="color:var(--text-secondary); font-size:0.85rem;">Supporting or contradicting labels are based on keyword and sentence cues; review the linked source yourself. They are not fact-check conclusions.</p>
+            <div class="table-wrap"><table><thead><tr><th>URL</th><th>Fetch Status</th><th>Text-Cue Label</th><th>Title &amp; Reliability</th></tr></thead><tbody>
                 ${data.source_records.map(s => `
                     <tr>
                         <td class="mono"><a href="${window.TruthTrace.escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${window.TruthTrace.escapeHtml(s.url)}</a></td>
                         <td><span class="badge badge-${s.fetch_status === 'fetched' ? 'completed' : 'failed'}">${s.fetch_status}</span></td>
-                        <td><span class="badge badge-neutral">${s.stance}</span></td>
+                        <td><span class="badge badge-neutral">${s.stance === 'supporting' ? 'Supporting cue' : s.stance === 'contradicting' ? 'Contradicting cue' : window.TruthTrace.escapeHtml(s.stance)}</span></td>
                         <td><strong>${window.TruthTrace.escapeHtml(s.page_title || '-')}</strong><br><small style="color:var(--text-secondary);">${window.TruthTrace.escapeHtml(s.reliability_note || '')}</small></td>
                     </tr>
                 `).join("")}

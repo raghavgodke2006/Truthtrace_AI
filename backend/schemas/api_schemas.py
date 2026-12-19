@@ -90,6 +90,8 @@ class InvestigationDetailDTO(BaseModel):
     submitted_urls: List[str] = Field(default_factory=list)
     media_type: str
     status: str
+    job_status: Optional[str] = None
+    job_error: Optional[str] = None
     overall_assessment: Optional[str] = None
     confidence_level: Optional[str] = None
     confidence_score: Optional[float] = None

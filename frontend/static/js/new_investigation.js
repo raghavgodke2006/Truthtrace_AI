@@ -7,6 +7,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const submitBtn = document.getElementById("submit-btn");
     const statusText = document.getElementById("submit-status");
     const errorBox = document.getElementById("upload-error");
+    const maxUploadBytes = Number(form.dataset.maxUploadBytes || 0);
 
     let selectedFile = null;
 
@@ -55,6 +56,11 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!selectedFile) {
             errorBox.style.display = "block";
             errorBox.textContent = "Please select or drop an image, video, or audio file first.";
+            return;
+        }
+        if (maxUploadBytes > 0 && selectedFile.size > maxUploadBytes) {
+            errorBox.style.display = "block";
+            errorBox.textContent = `This file is larger than the ${window.TruthTrace.formatBytes(maxUploadBytes)} upload limit. The limit can be adjusted in the application configuration.`;
             return;
         }
 

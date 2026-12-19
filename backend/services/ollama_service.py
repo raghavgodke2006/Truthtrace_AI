@@ -20,43 +20,72 @@ class OllamaService:
     def __init__(self, base_url: Optional[str] = None, model: Optional[str] = None, timeout: Optional[int] = None):
         cfg = get_settings()
         self.base_url = (base_url or cfg.ollama_base_url).rstrip("/")
-        self.model = model or cfg.ollama_model
+        self.configured_model = model or cfg.ollama_model
+        self.model = self.configured_model
         self.timeout = timeout or cfg.ollama_timeout_seconds
 
     def get_status(self) -> Dict[str, Any]:
         """Check Ollama service connectivity, installed models, and setup guidance."""
         ollama_cli = shutil.which("ollama")
-        guidance = self._install_guidance(self.model)
+        self.model = self.configured_model
+        guidance = self._install_guidance(self.configured_model)
 
         try:
             resp = requests.get(f"{self.base_url}/api/tags", timeout=3)
             resp.raise_for_status()
             payload = resp.json()
-            models = [m.get("name") for m in payload.get("models", []) if m.get("name")]
-            model_available = self._is_model_installed(self.model, models)
+            models = [
+                name
+                for item in payload.get("models", [])
+                if (name := item.get("name") or item.get("model"))
+            ]
+            selected_model = self._select_installed_model(self.configured_model, models)
+            model_available = selected_model is not None
+            if selected_model:
+                self.model = selected_model
             return {
                 "connected": True,
                 "base_url": self.base_url,
-                "configured_model": self.model,
+                "configured_model": self.configured_model,
+                "active_model": self.model,
                 "model_available": model_available,
+                "auto_selected": model_available and self.model != self.configured_model,
                 "installed_models": models,
                 "cli_found": bool(ollama_cli),
                 "recommended_models": ["qwen2.5:7b", "llama3.1:8b", "gemma3:4b"],
                 "guidance": None if model_available else guidance,
-                "error": None if model_available else f"Configured model '{self.model}' is not pulled in Ollama.",
+                "error": None if model_available else (
+                    f"No Ollama models are installed. Pull a model such as '{self.configured_model}'."
+                ),
             }
         except Exception as exc:
             return {
                 "connected": False,
                 "base_url": self.base_url,
-                "configured_model": self.model,
+                "configured_model": self.configured_model,
+                "active_model": self.model,
                 "model_available": False,
+                "auto_selected": False,
                 "installed_models": [],
                 "cli_found": bool(ollama_cli),
                 "recommended_models": ["qwen2.5:7b", "llama3.1:8b", "gemma3:4b"],
                 "guidance": guidance,
                 "error": f"Ollama unreachable at {self.base_url}: {exc}",
             }
+
+    @classmethod
+    def _select_installed_model(cls, configured: str, installed: List[str]) -> Optional[str]:
+        """Prefer the configured model, then a recommended model, then any local model."""
+        for model in installed:
+            if cls._is_model_installed(configured, [model]):
+                return model
+
+        recommended = ["qwen2.5:7b", "llama3.1:8b", "gemma3:4b"]
+        for model in recommended:
+            if model in installed:
+                return model
+
+        return installed[0] if installed else None
 
     @staticmethod
     def _is_model_installed(target: str, installed: List[str]) -> bool:
@@ -103,7 +132,7 @@ class OllamaService:
             "options": {
                 "temperature": temperature,
                 "num_ctx": 4096,
-                "num_predict": 1100,
+                "num_predict": 700,
             },
             "messages": [
                 {"role": "system", "content": system_prompt},

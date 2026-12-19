@@ -75,7 +75,7 @@ async def preserve_uploaded_evidence(
                 total_bytes += len(chunk)
                 if total_bytes > cfg.max_upload_bytes:
                     raise HTTPException(
-                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                         detail=f"File exceeds maximum allowed upload limit of {cfg.max_upload_size_mb} MB.",
                     )
                 if len(header_bytes) < 64:

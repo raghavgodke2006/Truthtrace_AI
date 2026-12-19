@@ -19,6 +19,8 @@ Your job is to synthesize structured findings from four independent forensic age
 
 STRICT RULES:
 - NEVER invent measurements, hashes, URLs, timestamps, or forensic facts not present in the provided JSON input.
+- You receive structured text findings only, not the original media. Never imply that you viewed image pixels or listened to audio.
+- In visual_evidence_findings, restate only the image agent's observations and indicator descriptions; do not describe the image's appearance.
 - NEVER claim 100% accurate deepfake detection or conclusive proof of authenticity/manipulation.
 - Clearly separate observed technical facts from AI interpretations.
 - Do not treat ELA/compression differences as conclusive deepfake proof.
@@ -61,9 +63,12 @@ class EvidenceSynthesizerAgent(BaseForensicAgent):
         ollama_status = self.ollama.get_status()
         ai_available = False
         model_used = None
+        attempted_model = None
+        generation_error = None
         parsed_synthesis: SynthesizerOutputSchema | None = None
 
         if ollama_status["connected"] and ollama_status["model_available"]:
+            attempted_model = self.ollama.model
             logs.append(f"Invoking local Ollama model '{self.ollama.model}' for evidence synthesis.")
             user_prompt = (
                 "Analyze the following verified forensic agent outputs and produce the structured JSON synthesis.\n\n"
@@ -78,10 +83,13 @@ class EvidenceSynthesizerAgent(BaseForensicAgent):
                     model_used = self.ollama.model
                     logs.append("Ollama JSON synthesis validated successfully against SynthesizerOutputSchema.")
                 except ValidationError as val_err:
+                    generation_error = f"Ollama response failed schema validation: {val_err}"
                     logs.append(f"Ollama JSON failed schema validation ({val_err}); falling back to deterministic synthesis.")
             else:
+                generation_error = err
                 logs.append(f"Ollama synthesis error ({err}); falling back to deterministic synthesis.")
         else:
+            generation_error = ollama_status.get("error")
             logs.append(
                 f"Ollama unavailable ({ollama_status.get('error')}); generating deterministic non-LLM synthesis."
             )
@@ -89,9 +97,46 @@ class EvidenceSynthesizerAgent(BaseForensicAgent):
         if parsed_synthesis is None:
             parsed_synthesis = self._deterministic_fallback_synthesis(ctx, ollama_status)
 
+        finding_sources = {
+            "visual_evidence_findings": "image_forensics",
+            "audio_evidence_findings": "audio_forensics",
+            "metadata_findings": "metadata_analysis",
+            "source_verification_findings": "source_verification",
+        }
+        for field_name, agent_name in finding_sources.items():
+            agent_output = ctx.prior_agent_outputs.get(agent_name)
+            if not agent_output:
+                continue
+            findings = list(agent_output.get("observations") or [])[:4]
+            if agent_name == "source_verification":
+                source_records = (agent_output.get("measurements") or {}).get("source_records") or []
+                findings.extend(
+                    (
+                        f"{record.get('domain') or 'Source'}: fetch={record.get('fetch_status')}, "
+                        f"stance cue={record.get('stance')}, title={record.get('page_title') or 'unavailable'}."
+                    )
+                    for record in source_records[:4]
+                )
+            findings.extend(
+                f"Automated indicator: {indicator.get('description', str(indicator))}"
+                for indicator in (agent_output.get("indicators") or [])[:4]
+            )
+            if not findings and agent_output.get("summary"):
+                findings.append(agent_output["summary"])
+            setattr(parsed_synthesis, field_name, findings[:8])
+
+        media_scope_limitation = (
+            "The synthesis uses structured agent findings, not the original media; "
+            "the model did not directly inspect image pixels or listen to audio."
+        )
+        if media_scope_limitation not in parsed_synthesis.limitations:
+            parsed_synthesis.limitations.append(media_scope_limitation)
+
         synthesis_dict = parsed_synthesis.model_dump()
         synthesis_dict["ai_synthesis_available"] = ai_available
         synthesis_dict["ollama_model_used"] = model_used
+        synthesis_dict["ollama_attempted_model"] = attempted_model
+        synthesis_dict["ollama_generation_error"] = generation_error
         synthesis_dict["ollama_status"] = ollama_status
 
         status = "completed" if ai_available else "partially_completed"
@@ -105,7 +150,11 @@ class EvidenceSynthesizerAgent(BaseForensicAgent):
             measurements=synthesis_dict,
             limitations=parsed_synthesis.limitations,
             logs=logs,
-            error=None if ai_available else (ollama_status.get("error") or "AI synthesis unavailable; non-LLM summary used."),
+            error=None if ai_available else (
+                generation_error
+                or ollama_status.get("error")
+                or "AI synthesis unavailable; non-LLM summary used."
+            ),
         )
 
     @staticmethod
@@ -141,11 +190,12 @@ class EvidenceSynthesizerAgent(BaseForensicAgent):
     def _build_compact_evidence_bundle(ctx: AgentContext) -> Dict[str, Any]:
         """Extract compact, bounded facts from prior agents without flooding LLM context."""
         bundle: Dict[str, Any] = {
+            "original_media_sent_to_model": False,
             "investigation": {
                 "id": ctx.investigation_id,
-                "title": ctx.title,
-                "description": ctx.description,
-                "claims_text": ctx.claims_text,
+                "title": (ctx.title or "")[:200],
+                "description": (ctx.description or "")[:1000],
+                "claims_text": (ctx.claims_text or "")[:1500],
                 "media_type": ctx.media_type,
                 "sha256_hash": ctx.sha256_hash,
                 "submitted_urls_count": len(ctx.submitted_urls),
@@ -170,12 +220,36 @@ class EvidenceSynthesizerAgent(BaseForensicAgent):
             bundle["agents"][name] = {
                 "status": output.get("status"),
                 "confidence_level": output.get("confidence_level"),
-                "summary": output.get("summary"),
-                "observations": output.get("observations", [])[:5],
-                "indicators": output.get("indicators", [])[:6],
-                "measurements": meas,
+                "summary": EvidenceSynthesizerAgent._bound_model_input(output.get("summary")),
+                "observations": [
+                    EvidenceSynthesizerAgent._bound_model_input(item)
+                    for item in (output.get("observations") or [])[:5]
+                ],
+                "indicators": [
+                    EvidenceSynthesizerAgent._bound_model_input(item)
+                    for item in (output.get("indicators") or [])[:6]
+                ],
+                "measurements": EvidenceSynthesizerAgent._bound_model_input(meas),
             }
         return bundle
+
+    @staticmethod
+    def _bound_model_input(value: Any, depth: int = 0) -> Any:
+        """Bound nested agent output strings and collections before sending them to Ollama."""
+        if isinstance(value, str):
+            return value[:500]
+        if isinstance(value, dict):
+            if depth >= 3:
+                return "[nested details omitted]"
+            return {
+                str(key)[:80]: EvidenceSynthesizerAgent._bound_model_input(item, depth + 1)
+                for key, item in list(value.items())[:12]
+            }
+        if isinstance(value, list):
+            return [EvidenceSynthesizerAgent._bound_model_input(item, depth + 1) for item in value[:8]]
+        if value is None or isinstance(value, (bool, int, float)):
+            return value
+        return str(value)[:500]
 
     @staticmethod
     def _deterministic_fallback_synthesis(

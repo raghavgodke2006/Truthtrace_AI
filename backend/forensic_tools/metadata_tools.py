@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import subprocess
 from typing import Any, Dict, List, Optional
 
@@ -10,6 +11,7 @@ import exifread
 from PIL import Image
 
 from backend.services.media_service import probe_media_streams, resolve_exiftool_executable
+from backend.utils.security import compute_sha256
 
 
 EDITING_SOFTWARE_MARKERS = (
@@ -27,9 +29,12 @@ def extract_comprehensive_metadata(
     Extract file, container, codec, and EXIF metadata without classifying missing metadata as manipulation.
     """
     stat_info = file_path.stat()
+    actual_sha256 = compute_sha256(file_path)
+    sha256_matches = actual_sha256.lower() == sha256_hash.lower()
     exif_dict: Dict[str, Any] = {}
     exiftool_data: Dict[str, Any] = {}
     codec_info: Dict[str, Any] = {}
+    extraction_errors: List[str] = []
     dimensions: Optional[str] = None
     duration_seconds: Optional[float] = None
     file_format: Optional[str] = file_path.suffix.lstrip(".").upper() or None
@@ -42,8 +47,8 @@ def extract_comprehensive_metadata(
                 for k, v in tags.items():
                     if str(k) != "JPEGThumbnail":
                         exif_dict[str(k)] = str(v)[:300]
-        except Exception:
-            pass
+        except Exception as exc:
+            extraction_errors.append(f"ExifRead extraction failed: {exc}")
 
         try:
             with Image.open(file_path) as img:
@@ -63,8 +68,8 @@ def extract_comprehensive_metadata(
                     for tag_id, val in pil_exif.items():
                         tag_name = str(TAGS.get(tag_id, f"Tag_{tag_id}"))
                         exif_dict.setdefault(f"EXIF:{tag_name}", str(val)[:300])
-        except Exception:
-            pass
+        except Exception as exc:
+            extraction_errors.append(f"Pillow metadata extraction failed: {exc}")
 
     # 2. Optional ExifTool CLI if installed
     exiftool_exe = resolve_exiftool_executable()
@@ -81,8 +86,10 @@ def extract_comprehensive_metadata(
                 arr = json.loads(proc.stdout)
                 if isinstance(arr, list) and arr:
                     exiftool_data = {k: str(v)[:300] for k, v in arr[0].items() if k != "SourceFile"}
-        except Exception:
-            pass
+            elif proc.returncode != 0:
+                extraction_errors.append(f"ExifTool exited with code {proc.returncode}: {proc.stderr[:200]}")
+        except Exception as exc:
+            extraction_errors.append(f"ExifTool extraction failed: {exc}")
 
     # 3. Container & Codec probing (FFprobe or PyAV) - only for video/audio
     fmt: Dict[str, Any] = {}
@@ -91,6 +98,8 @@ def extract_comprehensive_metadata(
         probe = probe_media_streams(file_path)
         fmt = probe.get("format", {}) or {}
         streams = probe.get("streams", []) or []
+        if probe.get("_probe_backend") == "none":
+            extraction_errors.append("No media metadata probe backend could read the container.")
         if fmt.get("format_name"):
             file_format = str(fmt["format_name"]).upper()
         if fmt.get("duration"):
@@ -134,6 +143,10 @@ def extract_comprehensive_metadata(
     # 4. Timestamp & software consistency checks (cautious, non-accusatory)
     inconsistencies: List[str] = []
     timestamps_found: Dict[str, str] = {}
+    if not sha256_matches:
+        inconsistencies.append(
+            "SHA-256 mismatch: current evidence bytes do not match the hash recorded at intake."
+        )
 
     for key in ("EXIF DateTimeOriginal", "EXIF DateTimeDigitized", "Image DateTime", "DateTime"):
         if key in exif_dict:
@@ -143,11 +156,14 @@ def extract_comprehensive_metadata(
             timestamps_found[f"Container:{k}"] = str(v)
 
     parsed_dates: List[tuple[str, datetime]] = []
+    timezone_unknown: List[str] = []
     for label, raw_dt in timestamps_found.items():
         dt = _try_parse_dt(raw_dt)
         if dt:
             parsed_dates.append((label, dt))
-            if dt > datetime.now(timezone.utc):
+            if dt.tzinfo is None:
+                timezone_unknown.append(label)
+            elif dt.astimezone(timezone.utc) > datetime.now(timezone.utc):
                 inconsistencies.append(f"Timestamp '{label}' ({raw_dt}) is in the future relative to UTC now.")
 
     if len(parsed_dates) >= 2:
@@ -155,7 +171,11 @@ def extract_comprehensive_metadata(
         orig = next((dt for lbl, dt in parsed_dates if "Original" in lbl), None)
         if orig:
             for lbl, dt in parsed_dates:
-                if "Original" not in lbl and abs((dt - orig).total_seconds()) > 86400:
+                if (
+                    "Original" not in lbl
+                    and (dt.tzinfo is None) == (orig.tzinfo is None)
+                    and abs((dt - orig).total_seconds()) > 86400
+                ):
                     inconsistencies.append(
                         f"Metadata timestamp '{lbl}' differs from DateTimeOriginal by more than 24 hours."
                     )
@@ -172,10 +192,15 @@ def extract_comprehensive_metadata(
         )
 
     observations = [
-        f"SHA-256 hash verified: {sha256_hash}",
+        f"SHA-256 hash matches the stored evidence hash: {'yes' if sha256_matches else 'no'}.",
         f"File size: {stat_info.st_size} bytes; format={file_format or 'unknown'}; dimensions={dimensions or 'N/A'}; duration={duration_seconds if duration_seconds is not None else 'N/A'}s.",
         f"EXIF tags extracted: {len(exif_dict)} entries; container streams: {len(stream_summaries)} (backend={codec_info['probe_backend']}).",
     ]
+    if timezone_unknown:
+        observations.append(
+            "Timezone is absent for some metadata timestamps; absolute-time checks were skipped for those values."
+        )
+    observations.extend(f"Metadata extraction warning: {error}" for error in extraction_errors)
     if not exif_dict and media_type == "image":
         observations.append(
             "No EXIF camera metadata present. Note: messaging apps, screenshots, and social platforms routinely strip EXIF; absence of metadata is NOT proof of tampering."
@@ -188,7 +213,9 @@ def extract_comprehensive_metadata(
         "codec_info": codec_info,
         "exif_data": exif_dict,
         "raw_metadata": {
-            "sha256_hash": sha256_hash,
+            "sha256_hash": actual_sha256,
+            "expected_sha256_hash": sha256_hash,
+            "sha256_matches_stored": sha256_matches,
             "file_size_bytes": stat_info.st_size,
             "timestamps_found": timestamps_found,
             "software_mentions": software_mentions,
@@ -196,23 +223,41 @@ def extract_comprehensive_metadata(
             "exiftool_data": exiftool_data,
         },
         "inconsistencies": inconsistencies,
+        "extraction_errors": extraction_errors,
         "observations": observations,
         "limitations": [
             "Missing or stripped EXIF/container metadata is extremely common on social media and messaging apps and must NOT be treated as evidence of manipulation.",
             "Metadata fields can be altered or stripped without modifying pixel/audio content, and vice versa.",
+            "Metadata extraction warnings indicate unavailable fields, not evidence that the file was manipulated.",
         ],
     }
 
 
 def _try_parse_dt(value: str) -> Optional[datetime]:
     cleaned = value.strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(cleaned)
+        return parsed
+    except ValueError:
+        pass
+
+    exif_with_offset = re.fullmatch(
+        r"(\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2})([+-]\d{2}:\d{2})",
+        cleaned,
+    )
+    if exif_with_offset:
+        try:
+            local_time = datetime.strptime(exif_with_offset.group(1), "%Y:%m:%d %H:%M:%S")
+            offset = datetime.fromisoformat(
+                f"2000-01-01T00:00:00{exif_with_offset.group(2)}"
+            ).tzinfo
+            return local_time.replace(tzinfo=offset)
+        except ValueError:
+            return None
+
     for fmt in ("%Y:%m:%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
         try:
-            return datetime.strptime(cleaned[:19], fmt).replace(tzinfo=timezone.utc)
+            return datetime.strptime(cleaned[:19], fmt)
         except ValueError:
             continue
-    try:
-        dt = datetime.fromisoformat(cleaned)
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
+    return None

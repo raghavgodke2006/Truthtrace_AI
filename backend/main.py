@@ -12,6 +12,7 @@ from backend.config import get_settings
 from backend.database import SessionLocal, init_db
 from backend.models.db_models import AgentResult, Investigation
 from backend.routes import investigations, pages, system, vault
+from backend.services.investigation_queue import InvestigationJobWorker
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -28,7 +29,12 @@ async def lifespan(_app: FastAPI):
     cfg = get_settings()
     cfg.ensure_directories()
     init_db()
-    yield
+    worker = InvestigationJobWorker()
+    worker.start()
+    try:
+        yield
+    finally:
+        worker.stop()
 
 
 def create_app() -> FastAPI:

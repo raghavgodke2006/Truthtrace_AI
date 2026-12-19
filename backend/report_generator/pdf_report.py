@@ -102,8 +102,20 @@ def generate_investigation_pdf(db: Session, investigation_id: str) -> Investigat
         ["Media Type", inv.media_type.upper()],
         ["Overall Assessment", (inv.overall_assessment or "pending").replace("_", " ").title()],
         ["Confidence Level", f"{(inv.confidence_level or 'N/A').upper()} ({inv.confidence_score:.2f})" if inv.confidence_score is not None else (inv.confidence_level or "N/A").upper()],
-        ["Ollama AI Model", inv.ollama_model_used or "Unavailable (Non-LLM Fallback Used)"],
+        [
+            "Ollama AI Model",
+            inv.ollama_model_used
+            or (
+                f"Attempted {_esc((inv.synthesis_payload or {}).get('ollama_attempted_model'))}; "
+                "non-LLM fallback used"
+                if (inv.synthesis_payload or {}).get("ollama_attempted_model")
+                else "Unavailable (Non-LLM Fallback Used)"
+            ),
+        ],
     ]
+    ollama_error = (inv.synthesis_payload or {}).get("ollama_generation_error")
+    if ollama_error:
+        cover_rows.append(["Ollama Synthesis Result", _esc(str(ollama_error)[:500])])
     story.append(_styled_kv_table(cover_rows, col_widths=[2.0 * inch, 4.7 * inch]))
     story.append(Spacer(1, 0.18 * inch))
 

@@ -130,11 +130,12 @@ def analyze_image_file(image_path: Path, output_dir: Path, prefix: str = "img") 
         indicators.append(
             {
                 "type": "copy_move_similarity",
-                "severity": "elevated" if copy_move_result["distant_match_pairs"] >= 10 else "moderate",
+                "severity": "elevated" if copy_move_result["geometric_inliers"] >= 20 else "moderate",
                 "value": copy_move_result["distant_match_pairs"],
                 "description": (
-                    f"Detected {copy_move_result['distant_match_pairs']} non-adjacent ORB feature matches "
-                    "between separate regions. Requires visual inspection to rule out natural repetitive textures."
+                    f"Found {copy_move_result['geometric_inliers']} geometrically consistent ORB feature matches "
+                    "between distant regions. This is a copy-move candidate, not proof; repeated natural patterns "
+                    "can still produce matches."
                 ),
             }
         )
@@ -168,6 +169,8 @@ def analyze_image_file(image_path: Path, output_dir: Path, prefix: str = "img") 
             "laplacian_sharpness": round(laplacian_var, 2),
             "jpeg_blockiness_ratio": round(blockiness_ratio, 4),
             "copy_move_distant_matches": copy_move_result["distant_match_pairs"],
+            "copy_move_candidate_matches": copy_move_result["candidate_matches"],
+            "copy_move_geometric_inliers": copy_move_result["geometric_inliers"],
         },
         "observations": observations,
         "indicators": indicators,
@@ -249,55 +252,91 @@ def _detect_copy_move_orb(bgr: np.ndarray) -> tuple[Dict[str, Any], np.ndarray |
     orb = cv2.ORB_create(nfeatures=600)
     keypoints, descriptors = orb.detectAndCompute(gray, None)
     if descriptors is None or len(keypoints) < 12:
-        return {"distant_match_pairs": 0, "candidate_clusters": 0, "regions": []}, None
+        return {
+            "distant_match_pairs": 0,
+            "candidate_matches": 0,
+            "geometric_inliers": 0,
+            "candidate_clusters": 0,
+            "regions": [],
+        }, None
 
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
     matches = matcher.knnMatch(descriptors, descriptors, k=4)
 
     min_spatial_dist = max(28.0, min(bgr.shape[0], bgr.shape[1]) * 0.08)
     distant_pairs = []
+    seen_pairs = set()
     for m_list in matches:
         for m in m_list:
             if m.queryIdx == m.trainIdx:
+                continue
+            pair_key = tuple(sorted((m.queryIdx, m.trainIdx)))
+            if pair_key in seen_pairs:
                 continue
             pt1 = np.array(keypoints[m.queryIdx].pt)
             pt2 = np.array(keypoints[m.trainIdx].pt)
             dist = float(np.linalg.norm(pt1 - pt2))
             if dist >= min_spatial_dist and m.distance <= 32:
-                distant_pairs.append((pt1, pt2, m.distance))
+                seen_pairs.add(pair_key)
+                distant_pairs.append((m.queryIdx, m.trainIdx, pt1, pt2, m.distance))
                 break
 
-    if len(distant_pairs) < 6:
-        return {"distant_match_pairs": len(distant_pairs), "candidate_clusters": 0, "regions": []}, None
+    no_candidate = {
+        "distant_match_pairs": 0,
+        "candidate_matches": len(distant_pairs),
+        "geometric_inliers": 0,
+        "candidate_clusters": 0,
+        "regions": [],
+    }
+    if len(distant_pairs) < 8:
+        return no_candidate, None
+
+    source_points = np.float32([pair[2] for pair in distant_pairs]).reshape(-1, 1, 2)
+    target_points = np.float32([pair[3] for pair in distant_pairs]).reshape(-1, 1, 2)
+    _, inlier_mask = cv2.findHomography(source_points, target_points, cv2.RANSAC, 4.0)
+    if inlier_mask is None:
+        return no_candidate, None
+
+    inlier_pairs = [
+        pair for pair, is_inlier in zip(distant_pairs, inlier_mask.ravel()) if is_inlier
+    ]
+    if len(inlier_pairs) < 8:
+        no_candidate["geometric_inliers"] = len(inlier_pairs)
+        return no_candidate, None
 
     overlay = bgr.copy()
-    xs, ys = [], []
-    for pt1, pt2, _ in distant_pairs[:30]:
+    for _, _, pt1, pt2, _ in inlier_pairs[:30]:
         p1 = (int(pt1[0]), int(pt1[1]))
         p2 = (int(pt2[0]), int(pt2[1]))
         cv2.circle(overlay, p1, 5, (0, 255, 255), 2)
         cv2.circle(overlay, p2, 5, (255, 165, 0), 2)
         cv2.line(overlay, p1, p2, (0, 212, 255), 1)
-        xs.extend([p1[0], p2[0]])
-        ys.extend([p1[1], p2[1]])
 
     regions = []
-    if xs and ys:
-        x_min, x_max = max(0, min(xs) - 10), min(bgr.shape[1], max(xs) + 10)
-        y_min, y_max = max(0, min(ys) - 10), min(bgr.shape[0], max(ys) + 10)
-        regions.append(
-            {
-                "x": x_min,
-                "y": y_min,
-                "width": max(1, x_max - x_min),
-                "height": max(1, y_max - y_min),
-                "score": len(distant_pairs),
-                "reason": "Cluster of non-adjacent ORB feature matches (potential copy-move or repeating texture)",
-            }
-        )
+    for points, reason in (
+        ([pair[2] for pair in inlier_pairs], "Possible source region for geometrically consistent repeated features"),
+        ([pair[3] for pair in inlier_pairs], "Possible matching region for geometrically consistent repeated features"),
+    ):
+        xs = [int(point[0]) for point in points]
+        ys = [int(point[1]) for point in points]
+        if xs and ys:
+            x_min, x_max = max(0, min(xs) - 10), min(bgr.shape[1], max(xs) + 10)
+            y_min, y_max = max(0, min(ys) - 10), min(bgr.shape[0], max(ys) + 10)
+            regions.append(
+                {
+                    "x": x_min,
+                    "y": y_min,
+                    "width": max(1, x_max - x_min),
+                    "height": max(1, y_max - y_min),
+                    "score": len(inlier_pairs),
+                    "reason": reason,
+                }
+            )
 
     return {
-        "distant_match_pairs": len(distant_pairs),
+        "distant_match_pairs": len(inlier_pairs),
+        "candidate_matches": len(distant_pairs),
+        "geometric_inliers": len(inlier_pairs),
         "candidate_clusters": 1,
         "regions": regions,
     }, overlay

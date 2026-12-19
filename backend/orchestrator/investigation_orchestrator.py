@@ -153,12 +153,27 @@ class InvestigationOrchestrator:
             if frame_res.get("valid"):
                 ctx.sampled_frames = frame_res.get("frames", [])
 
+            format_info = ctx.video_probe_info.get("format") or {}
+            try:
+                video_duration = float(format_info.get("duration") or 0)
+            except (TypeError, ValueError):
+                video_duration = 0
+            if video_duration > self.cfg.max_audio_analysis_hours * 3600:
+                ctx.video_audio_error = (
+                    f"Audio analysis was skipped because video duration exceeds the configured "
+                    f"{self.cfg.max_audio_analysis_hours:.2f}-hour limit."
+                )
+                return
+
             extracted_wav = ctx.analysis_dir / "extracted_audio.wav"
             audio_res = extract_audio_from_video(ctx.working_file_path, extracted_wav)
             if audio_res.get("extracted"):
                 ctx.extracted_audio_path = extracted_wav
+            else:
+                ctx.video_audio_error = audio_res.get("reason") or "Video audio extraction failed."
         except Exception as exc:
             logger.exception("Video preprocessing error for %s: %s", ctx.investigation_id, exc)
+            ctx.video_audio_error = f"Video audio preprocessing failed: {exc}"
 
     def _execute_agent_with_retry(self, agent: BaseForensicAgent, ctx: AgentContext) -> AgentOutputSchema:
         """Run a single agent with timeout, retries, status updates, and error isolation."""
@@ -177,6 +192,8 @@ class InvestigationOrchestrator:
         agent_timeout = (
             max(self.cfg.agent_timeout_seconds, self.cfg.ollama_timeout_seconds + 15)
             if agent.agent_name == "evidence_synthesizer"
+            else max(self.cfg.agent_timeout_seconds, self.cfg.audio_agent_timeout_seconds)
+            if agent.agent_name == "audio_forensics"
             else self.cfg.agent_timeout_seconds
         )
 
@@ -208,6 +225,8 @@ class InvestigationOrchestrator:
             except FutureTimeoutError:
                 last_error = f"{agent.display_name} timed out after {agent_timeout}s (attempt {attempt}/{max_attempts})."
                 logger.warning(last_error)
+                if agent.agent_name == "audio_forensics":
+                    break
             except Exception as exc:
                 last_error = f"{agent.display_name} failed on attempt {attempt}/{max_attempts}: {exc}"
                 logger.exception(last_error)

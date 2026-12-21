@@ -1,4 +1,4 @@
-/* Dashboard KPIs, Chart.js distribution, agent activity, and recent investigations */
+/* Dashboard KPIs, Chart.js distribution, module activity, and recent investigations */
 document.addEventListener("DOMContentLoaded", async () => {
     let mediaChartInstance = null;
 
@@ -17,20 +17,20 @@ document.addEventListener("DOMContentLoaded", async () => {
                 warnBanner.style.display = "block";
                 warnBanner.innerHTML = `
                     <strong>Local AI Notice:</strong> ${window.TruthTrace.escapeHtml(ol.error || "Ollama unavailable")}.
-                    Technical forensic agents (Image, Audio, Metadata, Source) still run normally; AI narrative synthesis will fall back to deterministic reporting.
+                    Technical forensic modules (Image, Audio, Metadata, Source) still run normally; AI narrative synthesis will fall back to deterministic reporting.
                     Visit <a href="/settings">Settings</a> for setup instructions.
                 `;
             } else {
                 warnBanner.style.display = "none";
             }
 
-            // Agent activity summary
+            // Module activity summary
             const names = {
-                image_forensics: "Agent 1: Image Forensics",
-                audio_forensics: "Agent 2: Audio Forensics",
-                metadata_analysis: "Agent 3: Metadata Analysis",
-                source_verification: "Agent 4: Source Verification",
-                evidence_synthesizer: "Agent 5: Evidence Synthesizer",
+                image_forensics: "Module 1: Image Forensics",
+                audio_forensics: "Module 2: Audio Forensics",
+                metadata_analysis: "Module 3: Metadata Analysis",
+                source_verification: "Module 4: Source Verification",
+                evidence_synthesizer: "Module 5: Evidence Synthesizer",
             };
             const agentBox = document.getElementById("agent-activity-list");
             agentBox.innerHTML = Object.entries(names).map(([key, label]) => {

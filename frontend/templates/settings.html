@@ -19,8 +19,7 @@
             </div>
             <div class="form-group">
                 <label class="form-label" for="ollama-model-select">Selected Local Model</label>
-                <input class="form-control" id="ollama-model-select" list="installed-models-datalist" type="text" placeholder="e.g., llama3.1:8b">
-                <datalist id="installed-models-datalist"></datalist>
+                <select class="form-control" id="ollama-model-select"></select>
             </div>
             <button class="btn btn-primary" type="submit">Save Ollama Configuration</button>
             <span id="ollama-save-msg" style="margin-left:0.65rem; font-size:0.85rem;"></span>
@@ -47,9 +46,17 @@ document.addEventListener("DOMContentLoaded", () => {
         badge.textContent = ol.connected ? (ol.model_available ? 'Ready' : 'Model Missing') : 'Offline';
 
         document.getElementById("ollama-base-url").value = ol.base_url;
-        document.getElementById("ollama-model-select").value = ol.configured_model;
-        document.getElementById("installed-models-datalist").innerHTML = (ol.installed_models || [])
-            .map(m => `<option value="${window.TruthTrace.escapeHtml(m)}">`).join("");
+        const modelSelect = document.getElementById("ollama-model-select");
+        const installedModels = ol.installed_models || [];
+        const currentModel = ol.active_model || ol.configured_model;
+        const availableModels = [...installedModels];
+        if (currentModel && !availableModels.includes(currentModel)) {
+            availableModels.unshift(currentModel);
+        }
+        modelSelect.innerHTML = availableModels.length
+            ? availableModels.map(model => `<option value="${window.TruthTrace.escapeHtml(model)}">${window.TruthTrace.escapeHtml(model)}</option>`).join("")
+            : '<option value="">No models detected</option>';
+        modelSelect.value = currentModel || "";
 
         let guidanceHtml = "";
         if (ol.guidance) {
@@ -65,6 +72,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         document.getElementById("ollama-details-box").innerHTML = `
             <p><strong>Installed Models:</strong> ${(ol.installed_models && ol.installed_models.length) ? ol.installed_models.join(", ") : "None detected"}</p>
+            ${ol.model_available ? `<p><strong>Active Model:</strong> ${window.TruthTrace.escapeHtml(ol.active_model || ol.configured_model)}${ol.auto_selected ? " (automatically selected from installed models)" : ""}</p>` : ""}
             <p><strong>Recommended Models:</strong> ${(ol.recommended_models || []).join(", ")}</p>
             ${ol.error ? `<p style="color:#fb7185; margin-top:0.35rem;">${window.TruthTrace.escapeHtml(ol.error)}</p>` : ""}
             ${guidanceHtml}
@@ -84,7 +92,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     <tr><th>PDF Reports</th><td>${window.TruthTrace.formatBytes(st.reports_bytes)}</td></tr>
                     <tr><th>Disk Free Space</th><td>${st.disk_free_gb} GB / ${st.disk_total_gb} GB</td></tr>
                     <tr><th>Max Upload / Video Frames</th><td>${cfg.max_upload_size_mb} MB / ${cfg.video_max_sampled_frames} frames</td></tr>
-                    <tr><th>Agent Timeout / Retries</th><td>${cfg.agent_timeout_seconds}s / ${cfg.agent_max_retries} retry</td></tr>
+                    <tr><th>Module Timeout / Retries</th><td>${cfg.agent_timeout_seconds}s / ${cfg.agent_max_retries} retry</td></tr>
+                    <tr><th>Audio Analysis</th><td>Up to ${cfg.max_audio_analysis_hours} hours; ${cfg.audio_agent_timeout_seconds}s timeout; transcription limited to ${cfg.audio_transcription_max_seconds}s</td></tr>
                 </tbody>
             </table>
         `;
@@ -94,6 +103,10 @@ document.addEventListener("DOMContentLoaded", () => {
         e.preventDefault();
         const model = document.getElementById("ollama-model-select").value.trim();
         const base_url = document.getElementById("ollama-base-url").value.trim();
+        if (!model) {
+            document.getElementById("ollama-save-msg").textContent = "No model selected or entered.";
+            return;
+        }
         const res = await window.TruthTrace.apiFetch("/api/system/ollama/config", {
             method: "POST",
             headers: { "Content-Type": "application/json" },

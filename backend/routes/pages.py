@@ -25,7 +25,12 @@ def new_investigation_page(request: Request):
     return templates.TemplateResponse(
         request,
         "new_investigation.html",
-        {"active_page": "new", "max_upload_mb": cfg.max_upload_size_mb},
+        {
+            "active_page": "new",
+            "max_upload_mb": cfg.max_upload_size_mb,
+            "max_audio_hours": cfg.max_audio_analysis_hours,
+            "transcription_max_seconds": cfg.audio_transcription_max_seconds,
+        },
     )
 
 

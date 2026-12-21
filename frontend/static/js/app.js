@@ -44,10 +44,11 @@ window.TruthTrace = (() => {
             const sidebarEl = document.getElementById("sidebar-ollama-status");
             const topbarPill = document.getElementById("topbar-ollama-pill");
             if (ol.connected && ol.model_available) {
-                if (sidebarEl) sidebarEl.innerHTML = `<span class="badge badge-online">${escapeHtml(ol.configured_model)}</span>`;
+                const activeModel = ol.active_model || ol.configured_model;
+                if (sidebarEl) sidebarEl.innerHTML = `<span class="badge badge-online">${escapeHtml(activeModel)}</span>`;
                 if (topbarPill) {
                     topbarPill.className = "badge badge-online";
-                    topbarPill.textContent = `Ollama: ${ol.configured_model}`;
+                    topbarPill.textContent = `Ollama: ${activeModel}`;
                 }
             } else if (ol.connected) {
                 if (sidebarEl) sidebarEl.innerHTML = `<span class="badge badge-pending">Model Missing</span>`;

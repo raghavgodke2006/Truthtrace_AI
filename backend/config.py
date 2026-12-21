@@ -29,12 +29,15 @@ class Settings(BaseSettings):
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1:8b"
-    ollama_timeout_seconds: int = 150
+    ollama_timeout_seconds: int = 300
 
     max_upload_size_mb: int = 100
     video_max_sampled_frames: int = 8
     agent_timeout_seconds: int = 60
+    audio_agent_timeout_seconds: int = 1800
     agent_max_retries: int = 1
+    max_audio_analysis_hours: float = 4.0
+    audio_transcription_max_seconds: int = 60
 
     source_fetch_timeout_seconds: int = 12
     enable_public_search: bool = False

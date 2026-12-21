@@ -1,4 +1,4 @@
-"""Agent 2: Audio Forensics Agent (handles standalone audio and extracted video audio tracks)."""
+"""Module 2: Audio Forensics (handles standalone audio and extracted video audio tracks)."""
 
 from typing import List
 
@@ -9,7 +9,7 @@ from backend.schemas.api_schemas import AgentOutputSchema
 
 class AudioForensicsAgent(BaseForensicAgent):
     agent_name = "audio_forensics"
-    display_name = "Audio Forensics Agent"
+    display_name = "Audio Forensics Module"
 
     def run(self, ctx: AgentContext) -> AgentOutputSchema:
         logs: List[str] = []
@@ -31,15 +31,23 @@ class AudioForensicsAgent(BaseForensicAgent):
 
         target_audio = ctx.working_file_path if ctx.media_type == "audio" else ctx.extracted_audio_path
         if not target_audio or not target_audio.exists():
-            logs.append("No decodable audio stream was found in this video.")
+            reason = ctx.video_audio_error or "No decodable audio stream was found in this video."
+            logs.append(reason)
             return AgentOutputSchema(
                 agent_name=self.agent_name,
                 display_name=self.display_name,
-                status="skipped",
+                status="failed" if ctx.video_audio_error else "skipped",
                 confidence_level="unavailable",
-                summary="Video contains no extractable audio track.",
-                observations=["Audio stream was absent or unreadable during extraction."],
-                limitations=["Audio analysis could not be performed because no audio track was present."],
+                summary=(
+                    "Video audio analysis could not run within the configured processing limit."
+                    if ctx.video_audio_error
+                    else "Video contains no extractable audio track."
+                ),
+                observations=[reason],
+                limitations=[
+                    "Audio analysis could not be performed because preprocessing exceeded a limit or found no readable audio stream."
+                ],
+                error=ctx.video_audio_error,
                 logs=logs,
             )
 

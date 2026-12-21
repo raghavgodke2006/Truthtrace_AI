@@ -1,4 +1,4 @@
-"""Agent 4: Source Verification Agent."""
+"""Module 4: Source Verification."""
 
 from typing import List, Optional
 
@@ -9,7 +9,7 @@ from backend.schemas.api_schemas import AgentOutputSchema
 
 class SourceVerificationAgent(BaseForensicAgent):
     agent_name = "source_verification"
-    display_name = "Source Verification Agent"
+    display_name = "Source Verification Module"
 
     def run(self, ctx: AgentContext) -> AgentOutputSchema:
         logs: List[str] = []
@@ -58,14 +58,17 @@ class SourceVerificationAgent(BaseForensicAgent):
         for c_item in res["contradictory_evidence"]:
             indicators.append(
                 {
-                    "type": "contradictory_source",
-                    "severity": "elevated",
+                    "type": "contradictory_source_cue",
+                    "severity": "low",
                     "url": c_item["url"],
-                    "description": f"Source '{c_item.get('page_title') or c_item['domain']}' contains contradicting cues against the claim.",
+                    "description": (
+                        f"Source '{c_item.get('page_title') or c_item['domain']}' matched claim keywords and "
+                        "contradiction cues in page text; this heuristic requires review and is not fact-check confirmation."
+                    ),
                 }
             )
 
-        confidence = "moderate" if fetched_n > 0 else "low"
+        confidence = "low" if fetched_n > 0 else "unavailable"
         logs.append(f"Source check complete: fetched={fetched_n}, supporting={supp_n}, contradicting={contra_n}, unavailable={unavail_n}.")
 
         return AgentOutputSchema(
@@ -75,7 +78,8 @@ class SourceVerificationAgent(BaseForensicAgent):
             confidence_level=confidence,
             summary=(
                 f"Checked {len(res['source_records'])} URL(s): {fetched_n} retrieved, "
-                f"{supp_n} supporting, {contra_n} contradicting, {unavail_n} unavailable."
+                f"{supp_n} with supporting cues, {contra_n} with contradicting cues, {unavail_n} unavailable. "
+                "Cue labels are heuristic and do not determine whether a claim is true."
             ),
             observations=res["observations"],
             indicators=indicators,
@@ -85,6 +89,7 @@ class SourceVerificationAgent(BaseForensicAgent):
                 "contradicting_count": contra_n,
                 "unavailable_count": unavail_n,
                 "cross_media_matches": res["cross_media_matches"],
+                "stance_method": "keyword_overlap_and_sentence_level_cues",
             },
             limitations=res["limitations"],
             logs=logs,

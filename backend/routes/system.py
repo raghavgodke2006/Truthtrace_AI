@@ -34,7 +34,7 @@ def get_dashboard_summary(
     db: Session = Depends(get_db),
     _actor: str = Depends(verify_api_access),
 ) -> Dict[str, Any]:
-    """Return dashboard KPIs, recent investigations, agent activity counts, and Ollama status."""
+    """Return dashboard KPIs, recent investigations, module activity counts, and Ollama status."""
     total_investigations = db.query(Investigation).count()
     total_files = db.query(Evidence).count()
     completed = db.query(Investigation).filter(Investigation.status.in_(["completed", "partially_completed"])).count()
@@ -70,7 +70,7 @@ def get_dashboard_summary(
         "audio": db.query(Investigation).filter_by(media_type="audio").count(),
     }
 
-    # Latest status per agent across platform
+    # Latest status per module across platform
     agent_stats = {}
     for name in ("image_forensics", "audio_forensics", "metadata_analysis", "source_verification", "evidence_synthesizer"):
         latest = (
@@ -138,6 +138,9 @@ def get_system_health(
             "max_upload_size_mb": cfg.max_upload_size_mb,
             "video_max_sampled_frames": cfg.video_max_sampled_frames,
             "agent_timeout_seconds": cfg.agent_timeout_seconds,
+            "audio_agent_timeout_seconds": cfg.audio_agent_timeout_seconds,
+            "max_audio_analysis_hours": cfg.max_audio_analysis_hours,
+            "audio_transcription_max_seconds": cfg.audio_transcription_max_seconds,
             "agent_max_retries": cfg.agent_max_retries,
             "access_control_enabled": bool(cfg.api_access_token),
         },

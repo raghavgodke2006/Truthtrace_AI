@@ -152,7 +152,7 @@ def extract_audio_from_video(video_path: Path, output_wav_path: Path) -> Dict[st
                 ],
                 capture_output=True,
                 text=True,
-                timeout=45,
+                timeout=get_settings().audio_agent_timeout_seconds,
                 check=False,
             )
             if proc.returncode == 0 and output_wav_path.exists() and output_wav_path.stat().st_size > 44:
@@ -170,15 +170,26 @@ def extract_audio_from_video(video_path: Path, output_wav_path: Path) -> Dict[st
             if not audio_streams:
                 return {"extracted": False, "reason": "Video contains no audio stream."}
             resampler = av.AudioResampler(format="flt", layout="mono", rate=22050)
-            chunks = []
-            for frame in container.decode(audio=0):
-                for resampled in resampler.resample(frame):
-                    arr = resampled.to_ndarray()
-                    chunks.append(arr.reshape(-1))
-            if not chunks:
+            samples_written = 0
+            with sf.SoundFile(
+                str(output_wav_path),
+                mode="w",
+                samplerate=22050,
+                channels=1,
+                format="WAV",
+                subtype="PCM_16",
+            ) as output:
+                for frame in container.decode(audio=0):
+                    for resampled in resampler.resample(frame):
+                        samples = resampled.to_ndarray().reshape(-1)
+                        output.write(samples)
+                        samples_written += samples.size
+                for resampled in resampler.resample(None):
+                    samples = resampled.to_ndarray().reshape(-1)
+                    output.write(samples)
+                    samples_written += samples.size
+            if samples_written == 0:
                 return {"extracted": False, "reason": "Audio stream contained zero decodable samples."}
-            samples = np.concatenate(chunks)
-            sf.write(str(output_wav_path), samples, 22050)
             return {"extracted": True, "backend": "pyav", "audio_path": str(output_wav_path)}
     except Exception as exc:
         return {"extracted": False, "reason": f"Audio extraction failed: {exc}"}

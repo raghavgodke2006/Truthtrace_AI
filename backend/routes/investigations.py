@@ -1,11 +1,10 @@
 """Investigation API endpoints: upload, progress, results, artifacts, and PDF download."""
 
 from pathlib import Path
-import threading
 from typing import Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -17,6 +16,7 @@ from backend.models.db_models import (
     AuditLog,
     Evidence,
     Investigation,
+    InvestigationJob,
     InvestigationReport,
     MetadataRecord,
     SourceRecord,
@@ -30,20 +30,15 @@ from backend.schemas.api_schemas import (
     InvestigationDetailDTO,
 )
 from backend.services.evidence_service import log_audit_event, preserve_uploaded_evidence
+from backend.services.investigation_queue import enqueue_investigation
 from backend.utils.security import ensure_within_directory, verify_api_access
 
 
 router = APIRouter(prefix="/api/investigations", tags=["investigations"])
 
 
-def _run_orchestrator_background(investigation_id: str) -> None:
-    orchestrator = InvestigationOrchestrator()
-    orchestrator.run_investigation(investigation_id)
-
-
 @router.post("", response_model=InvestigationCreateResponse, status_code=status.HTTP_201_CREATED)
 async def create_investigation(
-    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     title: str = Form(...),
     description: Optional[str] = Form(default=None),
@@ -53,7 +48,7 @@ async def create_investigation(
     db: Session = Depends(get_db),
     actor: str = Depends(verify_api_access),
 ):
-    """Upload suspicious media, preserve original evidence, and launch multi-agent investigation."""
+    """Upload suspicious media, preserve original evidence, and launch multi-module investigation."""
     clean_title = (title or "").strip()
     if not clean_title:
         raise HTTPException(status_code=400, detail="Investigation title is required.")
@@ -90,7 +85,7 @@ async def create_investigation(
     if run_sync:
         orchestrator.run_investigation(investigation_id)
     else:
-        background_tasks.add_task(_run_orchestrator_background, investigation_id)
+        enqueue_investigation(investigation_id)
 
     return InvestigationCreateResponse(
         investigation_id=investigation_id,
@@ -98,7 +93,7 @@ async def create_investigation(
         status=inv.status,
         media_type=evidence.media_type,
         sha256_hash=evidence.sha256_hash,
-        message="Evidence preserved with SHA-256 hash. Multi-agent investigation queued.",
+        message="Evidence preserved with SHA-256 hash. Forensic investigation queued.",
     )
 
 
@@ -173,12 +168,13 @@ def get_investigation_detail(
     db: Session = Depends(get_db),
     _actor: str = Depends(verify_api_access),
 ):
-    """Return full forensic details, artifacts, agent findings, metadata, sources, and custody logs."""
+    """Return full forensic details, artifacts, module findings, metadata, sources, and custody logs."""
     inv = db.query(Investigation).filter_by(id=investigation_id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Investigation not found.")
 
     ev = db.query(Evidence).filter_by(investigation_id=investigation_id).first()
+    job = db.query(InvestigationJob).filter_by(investigation_id=investigation_id).first()
     agents = db.query(AgentResult).filter_by(investigation_id=investigation_id).all()
     meta_records = db.query(MetadataRecord).filter_by(investigation_id=investigation_id).all()
     source_records = db.query(SourceRecord).filter_by(investigation_id=investigation_id).all()
@@ -259,6 +255,8 @@ def get_investigation_detail(
         submitted_urls=inv.submitted_urls or [],
         media_type=inv.media_type,
         status=inv.status,
+        job_status=job.status if job else None,
+        job_error=job.last_error if job else None,
         overall_assessment=inv.overall_assessment,
         confidence_level=inv.confidence_level,
         confidence_score=inv.confidence_score,
@@ -466,11 +464,10 @@ def download_report(
 @router.post("/{investigation_id}/rerun")
 def rerun_investigation(
     investigation_id: str,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     actor: str = Depends(verify_api_access),
 ) -> Dict[str, str]:
-    """Re-run all forensic agents on preserved evidence without altering original evidence."""
+    """Re-run all forensic modules on preserved evidence without altering original evidence."""
     inv = db.query(Investigation).filter_by(id=investigation_id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Investigation not found.")
@@ -487,5 +484,5 @@ def rerun_investigation(
     )
     db.commit()
 
-    background_tasks.add_task(_run_orchestrator_background, investigation_id)
+    enqueue_investigation(investigation_id)
     return {"investigation_id": investigation_id, "status": "pending", "message": "Investigation re-queued."}

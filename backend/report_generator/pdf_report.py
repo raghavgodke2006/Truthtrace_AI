@@ -91,7 +91,7 @@ def generate_investigation_pdf(db: Session, investigation_id: str) -> Investigat
 
     # --- Cover / Header Section ---
     story.append(Paragraph("TruthTrace AI", title_style))
-    story.append(Paragraph("Digital Forensics &amp; Multi-Agent Evidence Investigation Report", h2_style))
+    story.append(Paragraph("Digital Forensics &amp; Multi-Module Evidence Investigation Report", h2_style))
     story.append(Spacer(1, 0.15 * inch))
 
     cover_rows = [
@@ -102,8 +102,20 @@ def generate_investigation_pdf(db: Session, investigation_id: str) -> Investigat
         ["Media Type", inv.media_type.upper()],
         ["Overall Assessment", (inv.overall_assessment or "pending").replace("_", " ").title()],
         ["Confidence Level", f"{(inv.confidence_level or 'N/A').upper()} ({inv.confidence_score:.2f})" if inv.confidence_score is not None else (inv.confidence_level or "N/A").upper()],
-        ["Ollama AI Model", inv.ollama_model_used or "Unavailable (Non-LLM Fallback Used)"],
+        [
+            "Ollama AI Model",
+            inv.ollama_model_used
+            or (
+                f"Attempted {_esc((inv.synthesis_payload or {}).get('ollama_attempted_model'))}; "
+                "non-LLM fallback used"
+                if (inv.synthesis_payload or {}).get("ollama_attempted_model")
+                else "Unavailable (Non-LLM Fallback Used)"
+            ),
+        ],
     ]
+    ollama_error = (inv.synthesis_payload or {}).get("ollama_generation_error")
+    if ollama_error:
+        cover_rows.append(["Ollama Synthesis Result", _esc(str(ollama_error)[:500])])
     story.append(_styled_kv_table(cover_rows, col_widths=[2.0 * inch, 4.7 * inch]))
     story.append(Spacer(1, 0.18 * inch))
 
@@ -154,17 +166,17 @@ def generate_investigation_pdf(db: Session, investigation_id: str) -> Investigat
             for item in items[:10]:
                 story.append(Paragraph(f"&bull; {_esc(str(item))}", body_style))
 
-    # --- Agent 1: Image Forensics ---
-    story.append(Paragraph("3. Image Forensics Agent Findings", h1_style))
-    _append_agent_section(story, agent_map.get("image_forensics"), body_style, small_style)
+    # --- Module 1: Image Forensics ---
+    story.append(Paragraph("3. Image Forensics Module Findings", h1_style))
+    _append_module_section(story, agent_map.get("image_forensics"), body_style, small_style)
 
-    # --- Agent 2: Audio Forensics ---
-    story.append(Paragraph("4. Audio Forensics Agent Findings", h1_style))
-    _append_agent_section(story, agent_map.get("audio_forensics"), body_style, small_style)
+    # --- Module 2: Audio Forensics ---
+    story.append(Paragraph("4. Audio Forensics Module Findings", h1_style))
+    _append_module_section(story, agent_map.get("audio_forensics"), body_style, small_style)
 
-    # --- Agent 3: Metadata Analysis ---
+    # --- Module 3: Metadata Analysis ---
     story.append(Paragraph("5. Metadata Analysis Findings", h1_style))
-    _append_agent_section(story, agent_map.get("metadata_analysis"), body_style, small_style, include_artifacts=False)
+    _append_module_section(story, agent_map.get("metadata_analysis"), body_style, small_style, include_artifacts=False)
     if meta_rec:
         meta_rows = [
             ["Format", str(meta_rec.file_format or "N/A")],
@@ -176,9 +188,9 @@ def generate_investigation_pdf(db: Session, investigation_id: str) -> Investigat
         story.append(Spacer(1, 0.08 * inch))
         story.append(_styled_kv_table(meta_rows, col_widths=[2.0 * inch, 4.7 * inch]))
 
-    # --- Agent 4: Source Verification ---
+    # --- Module 4: Source Verification ---
     story.append(Paragraph("6. Source Verification Findings", h1_style))
-    _append_agent_section(story, agent_map.get("source_verification"), body_style, small_style, include_artifacts=False)
+    _append_module_section(story, agent_map.get("source_verification"), body_style, small_style, include_artifacts=False)
     if sources:
         src_table = [["URL / Domain", "Fetch Status", "Stance", "Title / Note"]]
         for s in sources[:12]:
@@ -239,24 +251,24 @@ def generate_investigation_pdf(db: Session, investigation_id: str) -> Investigat
     return rep
 
 
-def _append_agent_section(
+def _append_module_section(
     story: List[Any],
-    agent: Optional[AgentResult],
+    module: Optional[AgentResult],
     body_style: ParagraphStyle,
     small_style: ParagraphStyle,
     include_artifacts: bool = True,
 ) -> None:
-    if not agent:
-        story.append(Paragraph("Agent record not found.", body_style))
+    if not module:
+        story.append(Paragraph("Module record not found.", body_style))
         return
     story.append(
         Paragraph(
-            f"<b>Status:</b> {_esc(agent.status.upper())} | <b>Confidence:</b> {_esc((agent.confidence_level or 'N/A').upper())}",
+            f"<b>Status:</b> {_esc(module.status.upper())} | <b>Confidence:</b> {_esc((module.confidence_level or 'N/A').upper())}",
             small_style,
         )
     )
-    story.append(Paragraph(_esc(agent.summary or "No summary recorded."), body_style))
-    out = agent.output_json or {}
+    story.append(Paragraph(_esc(module.summary or "No summary recorded."), body_style))
+    out = module.output_json or {}
     for obs in (out.get("observations") or [])[:6]:
         story.append(Paragraph(f"&bull; {_esc(str(obs))}", body_style))
     for ind in (out.get("indicators") or [])[:6]:
@@ -266,6 +278,7 @@ def _append_agent_section(
         arts = out.get("artifacts") or {}
         for label, key in (
             ("ELA Visualization", "ela_path"),
+            ("LSB Bit-Plane Visualization", "lsb_path"),
             ("Suspicious Regions Overlay", "suspicious_regions_path"),
             ("Audio Waveform", "waveform_path"),
             ("Audio Spectrogram", "spectrogram_path"),

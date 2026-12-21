@@ -53,17 +53,26 @@ def verify_external_sources(
         parsed = urlparse(url)
         domain = parsed.hostname or ""
 
-        safe, reason = is_safe_public_url(url)
-        if not safe:
+        try:
+            resp, final_url, fetch_error = _get_safe_response(
+                url,
+                headers=headers,
+                timeout=cfg.source_fetch_timeout_seconds,
+            )
+        except requests.RequestException as exc:
+            resp, final_url, fetch_error = None, url, f"Could not retrieve source: {exc}"
+
+        if fetch_error:
+            blocked = fetch_error.startswith("Blocked")
             rec = {
                 "url": url,
-                "domain": domain,
-                "fetch_status": "blocked",
-                "http_status": None,
+                "domain": urlparse(final_url).hostname or domain,
+                "fetch_status": "blocked" if blocked else "unreachable",
+                "http_status": resp.status_code if resp is not None else None,
                 "page_title": None,
                 "published_date": None,
                 "stance": "unavailable",
-                "reliability_note": f"URL rejected by security policy: {reason}",
+                "reliability_note": fetch_error,
                 "excerpt": None,
                 "matched_terms": [],
                 "retrieved_at": retrieved_at,
@@ -73,7 +82,6 @@ def verify_external_sources(
             continue
 
         try:
-            resp = requests.get(url, headers=headers, timeout=cfg.source_fetch_timeout_seconds, allow_redirects=True)
             content_type = (resp.headers.get("content-type") or "").lower()
 
             if resp.status_code >= 400:
@@ -103,7 +111,7 @@ def verify_external_sources(
                     "page_title": f"Non-HTML resource ({content_type or 'unknown'})",
                     "published_date": None,
                     "stance": "neutral",
-                    "reliability_note": _assess_domain_note(url, domain),
+                    "reliability_note": _assess_domain_note(final_url, urlparse(final_url).hostname or domain),
                     "excerpt": None,
                     "matched_terms": [],
                     "retrieved_at": retrieved_at,
@@ -124,18 +132,18 @@ def verify_external_sources(
 
             # Optional perceptual hash check on images found in the retrieved page
             if evidence_phash:
-                img_matches = _check_page_images_phash(soup, resp.url, evidence_phash, cfg.source_fetch_timeout_seconds)
+                img_matches = _check_page_images_phash(soup, final_url, evidence_phash, cfg.source_fetch_timeout_seconds)
                 cross_media_matches.extend(img_matches)
 
             rec = {
                 "url": url,
-                "domain": domain,
+                "domain": urlparse(final_url).hostname or domain,
                 "fetch_status": "fetched",
                 "http_status": resp.status_code,
                 "page_title": title,
                 "published_date": pub_date,
                 "stance": stance,
-                "reliability_note": _assess_domain_note(resp.url, domain),
+                "reliability_note": _assess_domain_note(final_url, urlparse(final_url).hostname or domain),
                 "excerpt": excerpt,
                 "matched_terms": matched[:15],
                 "retrieved_at": retrieved_at,
@@ -180,7 +188,7 @@ def verify_external_sources(
     limitations = [
         "Only user-supplied public URLs were queried unless an external search integration is explicitly configured.",
         "Unreachable or blocked URLs are reported as unavailable evidence, never as supporting or contradicting evidence.",
-        "Keyword and stance matching on HTML excerpts is heuristic and requires human review of the primary source.",
+        "Keyword overlap and sentence-level cue matching are heuristic; stance labels do not establish whether a claim is true.",
     ]
 
     return {
@@ -232,13 +240,55 @@ def _evaluate_stance(lower_body: str, matched: List[str], claim_keywords: List[s
     if overlap_ratio < 0.2:
         return "neutral"
 
-    contradict_hits = sum(1 for cue in CONTRADICTION_CUES if cue in lower_body)
-    support_hits = sum(1 for cue in SUPPORTING_CUES if cue in lower_body)
+    claim_sentences = [
+        sentence
+        for sentence in re.split(r"(?<=[.!?])\s+", lower_body)
+        if any(keyword in sentence for keyword in matched)
+    ]
+    relevant_text = " ".join(claim_sentences)
+    contradict_hits = sum(1 for cue in CONTRADICTION_CUES if cue in relevant_text)
+    support_hits = sum(1 for cue in SUPPORTING_CUES if cue in relevant_text)
     if contradict_hits > support_hits and contradict_hits >= 1:
         return "contradicting"
     if overlap_ratio >= 0.4 and support_hits >= 1:
         return "supporting"
     return "neutral"
+
+
+def _get_safe_response(
+    url: str,
+    headers: Optional[Dict[str, str]],
+    timeout: int,
+    max_redirects: int = 5,
+):
+    """Fetch a public URL while validating every redirect target before requesting it."""
+    current_url = url
+    visited = set()
+    redirect_statuses = {301, 302, 303, 307, 308}
+
+    for _ in range(max_redirects + 1):
+        safe, reason = is_safe_public_url(current_url)
+        if not safe:
+            return None, current_url, f"Blocked URL or redirect target: {reason}"
+        if current_url in visited:
+            return None, current_url, "Redirect loop detected."
+        visited.add(current_url)
+
+        response = requests.get(
+            current_url,
+            headers=headers,
+            timeout=timeout,
+            allow_redirects=False,
+        )
+        if response.status_code not in redirect_statuses:
+            return response, current_url, None
+
+        location = response.headers.get("location")
+        if not location:
+            return response, current_url, "Redirect response did not contain a Location header."
+        current_url = urljoin(current_url, location)
+
+    return None, current_url, "Maximum redirect count exceeded."
 
 
 def _assess_domain_note(url: str, domain: str) -> str:
@@ -272,8 +322,8 @@ def _check_page_images_phash(
             continue
         checked += 1
         try:
-            r = requests.get(src_url, timeout=min(timeout, 6))
-            if r.status_code == 200 and len(r.content) < 5_000_000:
+            r, _, fetch_error = _get_safe_response(src_url, headers=None, timeout=min(timeout, 6))
+            if not fetch_error and r is not None and r.status_code == 200 and len(r.content) < 5_000_000:
                 img = Image.open(BytesIO(r.content)).convert("RGB")
                 dist = int(target_hash - imagehash.phash(img))
                 if dist <= 10:

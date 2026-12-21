@@ -7,6 +7,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const submitBtn = document.getElementById("submit-btn");
     const statusText = document.getElementById("submit-status");
     const errorBox = document.getElementById("upload-error");
+    const maxUploadBytes = Number(form.dataset.maxUploadBytes || 0);
 
     let selectedFile = null;
 
@@ -57,6 +58,11 @@ document.addEventListener("DOMContentLoaded", () => {
             errorBox.textContent = "Please select or drop an image, video, or audio file first.";
             return;
         }
+        if (maxUploadBytes > 0 && selectedFile.size > maxUploadBytes) {
+            errorBox.style.display = "block";
+            errorBox.textContent = `This file is larger than the ${window.TruthTrace.formatBytes(maxUploadBytes)} upload limit. The limit can be adjusted in the application configuration.`;
+            return;
+        }
 
         const fd = new FormData();
         fd.append("file", selectedFile);
@@ -66,7 +72,7 @@ document.addEventListener("DOMContentLoaded", () => {
         fd.append("urls_text", document.getElementById("urls_text").value.trim());
 
         submitBtn.disabled = true;
-        statusText.textContent = "Uploading, preserving immutable copy, computing SHA-256, and launching agents...";
+        statusText.textContent = "Uploading, preserving immutable copy, computing SHA-256, and launching analysis modules...";
 
         try {
             const res = await window.TruthTrace.apiFetch("/api/investigations", {

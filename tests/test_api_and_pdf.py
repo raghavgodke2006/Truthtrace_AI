@@ -269,3 +269,36 @@ def test_database_backup_endpoint(client):
     assert payload["size_bytes"] > 0
     backup_file = get_settings().backups_dir / payload["filename"]
     assert backup_file.exists()
+
+
+def test_windows_disconnect_filter_ignores_proactor_10054_only(monkeypatch):
+    import asyncio
+    import sys
+    from unittest.mock import MagicMock
+    from backend.main import _install_windows_disconnect_filter
+
+    fake_loop = MagicMock()
+    fake_loop.get_exception_handler.return_value = None
+    captured = {}
+    fake_loop.set_exception_handler.side_effect = lambda fn: captured.setdefault("handler", fn)
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(asyncio, "get_running_loop", lambda: fake_loop)
+
+    _install_windows_disconnect_filter()
+    handler = captured["handler"]
+
+    err_10054 = ConnectionResetError("reset")
+    err_10054.winerror = 10054
+    handler(
+        fake_loop,
+        {
+            "message": "Exception in callback _ProactorBasePipeTransport._call_connection_lost()",
+            "exception": err_10054,
+        },
+    )
+    fake_loop.default_exception_handler.assert_not_called()
+
+    other_err = RuntimeError("real error")
+    handler(fake_loop, {"message": "Other error", "exception": other_err})
+    fake_loop.default_exception_handler.assert_called_once()

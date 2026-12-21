@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+import sys
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,8 +25,33 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+def _install_windows_disconnect_filter() -> None:
+    """Suppress benign WinError 10054 callbacks from Proactor transport when media clients abort 206 streams."""
+    if sys.platform != "win32":
+        return
+    loop = asyncio.get_running_loop()
+    default_handler = loop.get_exception_handler()
+
+    def _ignore_winerror_10054(active_loop, context):
+        exc = context.get("exception")
+        msg = str(context.get("message", ""))
+        if (
+            isinstance(exc, ConnectionResetError)
+            and getattr(exc, "winerror", None) == 10054
+            and "_ProactorBasePipeTransport" in msg
+        ):
+            return
+        if default_handler:
+            default_handler(active_loop, context)
+        else:
+            active_loop.default_exception_handler(context)
+
+    loop.set_exception_handler(_ignore_winerror_10054)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    _install_windows_disconnect_filter()
     cfg = get_settings()
     cfg.ensure_directories()
     init_db()

@@ -91,10 +91,18 @@ document.addEventListener("DOMContentLoaded", () => {
                     <img class="media-preview" src="${imgArts.ela_path}" alt="ELA visualization">
                 </div>` : ''}
             </div>`;
-            if (imgArts.suspicious_regions_path) {
-                html += `<div style="margin-top:0.75rem;">
-                    <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:0.35rem;">Copy-Move / Region Overlay</div>
-                    <img class="media-preview" src="${imgArts.suspicious_regions_path}" alt="Suspicious regions">
+            if (imgArts.lsb_path || imgArts.suspicious_regions_path) {
+                html += `<div class="grid-2" style="margin-top:0.75rem;">
+                    ${imgArts.lsb_path ? `
+                    <div>
+                        <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:0.35rem;">LSB Bit-Plane Screening (Investigative Only)</div>
+                        <img class="media-preview" src="${imgArts.lsb_path}" alt="LSB bit-plane visualization">
+                    </div>` : ''}
+                    ${imgArts.suspicious_regions_path ? `
+                    <div>
+                        <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:0.35rem;">Copy-Move / Region Overlay</div>
+                        <img class="media-preview" src="${imgArts.suspicious_regions_path}" alt="Suspicious regions">
+                    </div>` : ''}
                 </div>`;
             }
         } else if (data.media_type === "video") {
@@ -154,7 +162,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ? `<p class="alert alert-warning" style="font-size:0.82rem;">Ollama synthesis did not complete: ${window.TruthTrace.escapeHtml(synth.ollama_generation_error)}</p>`
                 : ''}
             <p style="font-size:0.92rem; color:var(--text-primary); margin-bottom:0.75rem;">
-                ${window.TruthTrace.escapeHtml(data.summary_text || 'Processing agents...')}
+                ${window.TruthTrace.escapeHtml(data.summary_text || 'Processing modules...')}
             </p>
             ${data.job_error
                 ? `<p class="alert alert-warning" style="font-size:0.82rem;">Background job error: ${window.TruthTrace.escapeHtml(data.job_error)}</p>`
@@ -164,7 +172,7 @@ document.addEventListener("DOMContentLoaded", () => {
             </div>
         `;
 
-        // Chart.js indicator count per agent
+        // Chart.js indicator count per module
         const agentMap = Object.fromEntries((data.agents || []).map(a => [a.agent_name, a]));
         const counts = [
             (agentMap.image_forensics?.output_json?.indicators || []).length,
@@ -302,33 +310,33 @@ document.addEventListener("DOMContentLoaded", () => {
         return html;
     }
 
-    function renderGenericAgentTab(agent) {
-        if (!agent) return '<p style="color:var(--text-secondary);">Agent data unavailable.</p>';
-        if (agent.status === "pending" || agent.status === "running") {
-            return `<p style="color:var(--text-secondary);">${agent.status === "pending" ? "Queued for analysis." : "Analysis is running."} Previous output is not presented as current findings.</p>`;
+    function renderGenericModuleTab(mod) {
+        if (!mod) return '<p style="color:var(--text-secondary);">Module data unavailable.</p>';
+        if (mod.status === "pending" || mod.status === "running") {
+            return `<p style="color:var(--text-secondary);">${mod.status === "pending" ? "Queued for analysis." : "Analysis is running."} Previous output is not presented as current findings.</p>`;
         }
-        const out = agent.output_json || {};
+        const out = mod.output_json || {};
         const meas = out.measurements || {};
         return `
-            <p style="margin-bottom:0.65rem;"><strong>Summary:</strong> ${window.TruthTrace.escapeHtml(agent.summary || '-')}</p>
-            ${agent.error_message ? `<div class="alert alert-warning">${window.TruthTrace.escapeHtml(agent.error_message)}</div>` : ''}
+            <p style="margin-bottom:0.65rem;"><strong>Summary:</strong> ${window.TruthTrace.escapeHtml(mod.summary || '-')}</p>
+            ${mod.error_message ? `<div class="alert alert-warning">${window.TruthTrace.escapeHtml(mod.error_message)}</div>` : ''}
             ${renderListSection("Technical Observations", out.observations)}
             ${renderListSection("Flagged Indicators (Non-Conclusive)", (out.indicators || []).map(ind => `[${ind.type}] (${ind.severity}) ${ind.description}`))}
             ${renderListSection("Limitations & Uncertainty", out.limitations)}
-            ${renderFormattedMeasurements(agent.agent_name, meas)}
+            ${renderFormattedMeasurements(mod.agent_name, meas)}
         `;
     }
 
     function renderTabs(data) {
         const agentMap = Object.fromEntries((data.agents || []).map(a => [a.agent_name, a]));
         const synth = data.synthesis_payload || {};
-        const synthAgent = agentMap.evidence_synthesizer;
+        const synthModule = agentMap.evidence_synthesizer;
 
         document.getElementById("tab-synthesis").innerHTML = `
-            ${synthAgent && ["pending", "running"].includes(synthAgent.status)
-                ? `<p style="color:var(--text-secondary);">Synthesis ${synthAgent.status === "pending" ? "is queued." : "is running."} Previous synthesis is not presented as current.</p>`
+            ${synthModule && ["pending", "running"].includes(synthModule.status)
+                ? `<p style="color:var(--text-secondary);">Synthesis ${synthModule.status === "pending" ? "is queued." : "is running."} Previous synthesis is not presented as current.</p>`
                 : `
-            ${renderListSection("Observed Facts (From Forensic Agents)", synth.observed_facts)}
+            ${renderListSection("Observed Facts (From Forensic Modules)", synth.observed_facts)}
             ${renderListSection("AI Interpretations (Local Ollama Assessment)", synth.ai_interpretations)}
             ${renderListSection("Supporting / Agreements", synth.agreements)}
             ${renderListSection("Contradictory Evidence / Conflicts", synth.contradictions)}
@@ -338,11 +346,11 @@ document.addEventListener("DOMContentLoaded", () => {
             `}
         ` || '<p style="color:var(--text-secondary);">Synthesis pending...</p>';
 
-        document.getElementById("tab-image").innerHTML = renderGenericAgentTab(agentMap.image_forensics);
-        document.getElementById("tab-audio").innerHTML = renderGenericAgentTab(agentMap.audio_forensics);
+        document.getElementById("tab-image").innerHTML = renderGenericModuleTab(agentMap.image_forensics);
+        document.getElementById("tab-audio").innerHTML = renderGenericModuleTab(agentMap.audio_forensics);
 
         const metaRec = (data.metadata_records || [])[0];
-        let metaHtml = renderGenericAgentTab(agentMap.metadata_analysis);
+        let metaHtml = renderGenericModuleTab(agentMap.metadata_analysis);
         if (metaRec) {
             if (data.media_type === "image" && (!metaRec.exif_data || !Object.keys(metaRec.exif_data).length)) {
                 const extractionErrors = agentMap.metadata_analysis?.output_json?.measurements?.extraction_errors || [];
@@ -358,7 +366,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         document.getElementById("tab-metadata").innerHTML = metaHtml;
 
-        let srcHtml = renderGenericAgentTab(agentMap.source_verification);
+        let srcHtml = renderGenericModuleTab(agentMap.source_verification);
         if (data.source_records && data.source_records.length) {
             srcHtml += `<h4 style="margin:0.9rem 0 0.4rem; color:var(--cyan);">Retrieved Sources (Automated Cue Review)</h4>
             <p style="color:var(--text-secondary); font-size:0.85rem;">Supporting or contradicting labels are based on keyword and sentence cues; review the linked source yourself. They are not fact-check conclusions.</p>

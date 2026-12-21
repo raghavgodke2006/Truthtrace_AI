@@ -1,1 +1,1 @@
-"""Multi-agent investigation orchestrator."""
+"""Multi-module investigation orchestrator."""

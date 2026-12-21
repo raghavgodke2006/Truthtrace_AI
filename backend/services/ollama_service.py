@@ -132,7 +132,7 @@ class OllamaService:
             "options": {
                 "temperature": temperature,
                 "num_ctx": 4096,
-                "num_predict": 700,
+                "num_predict": 1600,
             },
             "messages": [
                 {"role": "system", "content": system_prompt},
@@ -159,8 +159,20 @@ class OllamaService:
             msg = data.get("message") or {}
             raw_content = msg.get("content") or ""
             parsed = self._extract_json_object(raw_content)
+            if parsed is None and not raw_content.strip():
+                thinking_content = msg.get("thinking") or ""
+                parsed = self._extract_json_object(thinking_content)
             if parsed is None:
-                return None, "Ollama returned a non-JSON or malformed JSON response."
+                done_reason = data.get("done_reason") or "unknown"
+                if done_reason == "length":
+                    return None, (
+                        f"Ollama response was truncated before completing valid JSON "
+                        f"(done_reason=length, chars={len(raw_content)})."
+                    )
+                return None, (
+                    f"Ollama returned a non-JSON or malformed JSON response "
+                    f"(done_reason={done_reason}, chars={len(raw_content)})."
+                )
             return parsed, None
         except Exception as exc:
             logger.warning("Ollama generation failed: %s", exc)

@@ -1,4 +1,4 @@
-"""Agent 4: Source Verification Agent."""
+"""Module 4: Source Verification."""
 
 from typing import List, Optional
 
@@ -9,7 +9,7 @@ from backend.schemas.api_schemas import AgentOutputSchema
 
 class SourceVerificationAgent(BaseForensicAgent):
     agent_name = "source_verification"
-    display_name = "Source Verification Agent"
+    display_name = "Source Verification Module"
 
     def run(self, ctx: AgentContext) -> AgentOutputSchema:
         logs: List[str] = []

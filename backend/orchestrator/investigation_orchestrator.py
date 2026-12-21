@@ -1,4 +1,4 @@
-"""Central multi-agent orchestrator managing independent forensic agents, retries, timeouts, and DB persistence."""
+"""Central multi-module orchestrator managing independent forensic modules, retries, timeouts, and DB persistence."""
 
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from datetime import datetime, timezone
@@ -35,16 +35,16 @@ from backend.utils.logging_utils import get_logger
 logger = get_logger(__name__)
 
 AGENT_DEFINITIONS = [
-    ("image_forensics", "Image Forensics Agent"),
-    ("audio_forensics", "Audio Forensics Agent"),
-    ("metadata_analysis", "Metadata Analysis Agent"),
-    ("source_verification", "Source Verification Agent"),
-    ("evidence_synthesizer", "Evidence Synthesizer Agent"),
+    ("image_forensics", "Image Forensics Module"),
+    ("audio_forensics", "Audio Forensics Module"),
+    ("metadata_analysis", "Metadata Analysis Module"),
+    ("source_verification", "Source Verification Module"),
+    ("evidence_synthesizer", "Evidence Synthesizer Module"),
 ]
 
 
 class InvestigationOrchestrator:
-    """Coordinates media pre-processing, parallel agent execution, synthesis, and report generation."""
+    """Coordinates media pre-processing, parallel module execution, synthesis, and report generation."""
 
     def __init__(
         self,
@@ -73,7 +73,7 @@ class InvestigationOrchestrator:
                     )
 
     def run_investigation(self, investigation_id: str) -> None:
-        """Execute full investigation workflow cleanly; resilient to individual agent failures."""
+        """Execute full investigation workflow cleanly; resilient to individual module failures."""
         with session_scope() as db:
             inv = db.query(Investigation).filter_by(id=investigation_id).first()
             ev = db.query(Evidence).filter_by(investigation_id=investigation_id).first()
@@ -104,11 +104,11 @@ class InvestigationOrchestrator:
 
         self._emit_progress(investigation_id, {"event": "investigation_running"})
 
-        # Video preprocessing: extract frames + audio + probe metadata before launching parallel agents
+        # Video preprocessing: extract frames + audio + probe metadata before launching parallel modules
         if ctx.media_type == "video":
             self._prepare_video_artifacts(ctx)
 
-        # Stage 1: Run Image, Audio, and Metadata agents independently in parallel
+        # Stage 1: Run Image, Audio, and Metadata modules independently in parallel
         primary_agents: List[BaseForensicAgent] = [
             ImageForensicsAgent(),
             AudioForensicsAgent(),
@@ -176,7 +176,7 @@ class InvestigationOrchestrator:
             ctx.video_audio_error = f"Video audio preprocessing failed: {exc}"
 
     def _execute_agent_with_retry(self, agent: BaseForensicAgent, ctx: AgentContext) -> AgentOutputSchema:
-        """Run a single agent with timeout, retries, status updates, and error isolation."""
+        """Run a single module with timeout, retries, status updates, and error isolation."""
         self._update_agent_db(
             ctx.investigation_id,
             agent.agent_name,
@@ -239,7 +239,7 @@ class InvestigationOrchestrator:
             display_name=agent.display_name,
             status="failed",
             confidence_level="unavailable",
-            summary=f"{agent.display_name} failed; other agents continued independently.",
+            summary=f"{agent.display_name} failed; other modules continued independently.",
             error=last_error,
             logs=[last_error or "Unknown failure."],
         )
@@ -290,7 +290,6 @@ class InvestigationOrchestrator:
             if not inv:
                 return
 
-            # Store structured MetadataRecord
             meta_meas = (prior_outputs.get("metadata_analysis") or {}).get("measurements") or {}
             if meta_meas:
                 db.query(MetadataRecord).filter_by(investigation_id=ctx.investigation_id).delete()
@@ -308,7 +307,6 @@ class InvestigationOrchestrator:
                     )
                 )
 
-            # Store structured SourceRecords
             src_meas = (prior_outputs.get("source_verification") or {}).get("measurements") or {}
             db.query(SourceRecord).filter_by(investigation_id=ctx.investigation_id).delete()
             for rec in src_meas.get("source_records") or []:
@@ -328,7 +326,6 @@ class InvestigationOrchestrator:
                     )
                 )
 
-            # Count indicators across primary agents
             total_indicators = sum(
                 len((out or {}).get("indicators") or [])
                 for out in prior_outputs.values()
@@ -363,12 +360,11 @@ class InvestigationOrchestrator:
                     "overall_assessment": inv.overall_assessment,
                     "indicator_count": total_indicators,
                     "ai_synthesis_available": inv.ai_synthesis_available,
-                    "failed_agents": failed_agents,
+                    "failed_modules": failed_agents,
                 },
             )
             db.flush()
 
-            # Generate PDF report automatically
             try:
                 rep = generate_investigation_pdf(db, ctx.investigation_id)
                 log_audit_event(

@@ -72,7 +72,7 @@ document.addEventListener("DOMContentLoaded", () => {
         fd.append("urls_text", document.getElementById("urls_text").value.trim());
 
         submitBtn.disabled = true;
-        statusText.textContent = "Uploading, preserving immutable copy, computing SHA-256, and launching agents...";
+        statusText.textContent = "Uploading, preserving immutable copy, computing SHA-256, and launching analysis modules...";
 
         try {
             const res = await window.TruthTrace.apiFetch("/api/investigations", {

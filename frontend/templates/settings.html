@@ -92,7 +92,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <tr><th>PDF Reports</th><td>${window.TruthTrace.formatBytes(st.reports_bytes)}</td></tr>
                     <tr><th>Disk Free Space</th><td>${st.disk_free_gb} GB / ${st.disk_total_gb} GB</td></tr>
                     <tr><th>Max Upload / Video Frames</th><td>${cfg.max_upload_size_mb} MB / ${cfg.video_max_sampled_frames} frames</td></tr>
-                    <tr><th>Agent Timeout / Retries</th><td>${cfg.agent_timeout_seconds}s / ${cfg.agent_max_retries} retry</td></tr>
+                    <tr><th>Module Timeout / Retries</th><td>${cfg.agent_timeout_seconds}s / ${cfg.agent_max_retries} retry</td></tr>
                     <tr><th>Audio Analysis</th><td>Up to ${cfg.max_audio_analysis_hours} hours; ${cfg.audio_agent_timeout_seconds}s timeout; transcription limited to ${cfg.audio_transcription_max_seconds}s</td></tr>
                 </tbody>
             </table>

@@ -409,7 +409,7 @@ tr:hover td {
     word-break: break-all;
 }
 
-/* Agent pipeline cards */
+/* Pipeline cards */
 .agent-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

@@ -1,4 +1,4 @@
-"""Agent 3: Metadata Analysis Agent."""
+"""Module 3: Metadata Analysis."""
 
 from typing import List
 
@@ -9,7 +9,7 @@ from backend.schemas.api_schemas import AgentOutputSchema
 
 class MetadataAnalysisAgent(BaseForensicAgent):
     agent_name = "metadata_analysis"
-    display_name = "Metadata Analysis Agent"
+    display_name = "Metadata Analysis Module"
 
     def run(self, ctx: AgentContext) -> AgentOutputSchema:
         logs: List[str] = [f"Extracting EXIF, container, codec, and hash metadata for {ctx.working_file_path.name}."]

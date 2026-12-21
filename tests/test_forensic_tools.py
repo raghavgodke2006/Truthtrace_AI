@@ -31,8 +31,58 @@ def test_image_forensics_pipeline(tmp_path: Path):
     assert res["measurements"]["width"] == 240
     assert res["measurements"]["height"] == 180
     assert "phash" in res["measurements"]["hashes"]
+    assert res["measurements"]["quantization_table_count"] >= 1
+    assert res["measurements"]["estimated_jpeg_quality"] is not None
+    assert res["measurements"]["jpeg_ghost_best_quality"] in {60, 75, 85, 95}
+    assert res["measurements"]["trailing_bytes_after_eof"] == 0
     assert Path(res["artifacts"]["ela_path"]).exists()
+    assert Path(res["artifacts"]["lsb_path"]).exists()
     assert Path(res["artifacts"]["preview_path"]).exists()
+
+
+def test_image_trailing_bytes_after_eof_flagged(tmp_path: Path):
+    from io import BytesIO
+    from PIL import Image
+
+    jpeg_path = tmp_path / "trailing.jpg"
+    jpeg_path.write_bytes(make_synthetic_jpeg_bytes() + b"HIDDEN_PAYLOAD_AFTER_EOI")
+    res_jpg = analyze_image_file(jpeg_path, tmp_path / "jpg_out")
+    assert res_jpg["measurements"]["trailing_bytes_after_eof"] == len(b"HIDDEN_PAYLOAD_AFTER_EOI")
+    assert any(ind["type"] == "eof_trailing_data" for ind in res_jpg["indicators"])
+
+    buf = BytesIO()
+    Image.new("RGB", (64, 64), (10, 120, 200)).save(buf, format="PNG")
+    png_path = tmp_path / "trailing.png"
+    png_path.write_bytes(buf.getvalue() + b"PNG_SECRET")
+    res_png = analyze_image_file(png_path, tmp_path / "png_out")
+    assert res_png["measurements"]["trailing_bytes_after_eof"] == len(b"PNG_SECRET")
+    assert any(ind["type"] == "eof_trailing_data" for ind in res_png["indicators"])
+
+
+def test_metadata_embedded_thumbnail_mismatch(tmp_path: Path):
+    from io import BytesIO
+    from PIL import Image
+
+    # Main image: horizontal gradient/stripes
+    arr = np.zeros((160, 160, 3), dtype=np.uint8)
+    arr[:80, :, 0] = 240
+    arr[80:, :, 2] = 240
+    main_path = tmp_path / "edited_main.jpg"
+    Image.fromarray(arr, mode="RGB").save(main_path, format="JPEG", quality=92)
+
+    # Distinct thumbnail: diagonal checkerboard
+    t_arr = np.zeros((64, 64, 3), dtype=np.uint8)
+    t_arr[::8, ::8] = 255
+    t_arr[:32, 32:, 1] = 255
+    t_buf = BytesIO()
+    Image.fromarray(t_arr, mode="RGB").save(t_buf, format="JPEG")
+
+    with patch("backend.forensic_tools.metadata_tools.exifread.process_file", return_value={"JPEGThumbnail": t_buf.getvalue()}):
+        meta = extract_comprehensive_metadata(main_path, "image", compute_sha256(main_path))
+
+    assert meta["raw_metadata"]["thumbnail_present"] is True
+    assert meta["raw_metadata"]["thumbnail_phash_distance"] >= 12
+    assert any("Embedded EXIF thumbnail differs significantly" in msg for msg in meta["inconsistencies"])
 
 
 def test_copy_move_detector_requires_geometrically_consistent_matches():

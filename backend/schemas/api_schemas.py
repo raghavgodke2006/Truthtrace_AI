@@ -1,4 +1,4 @@
-"""Pydantic schemas for API payloads and structured forensic agent outputs."""
+"""Pydantic schemas for API payloads and structured forensic module outputs."""
 
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 
 class AgentOutputSchema(BaseModel):
-    """Canonical structured JSON envelope returned by every forensic agent."""
+    """Canonical structured JSON envelope returned by every forensic module."""
 
     agent_name: str
     display_name: str
@@ -24,7 +24,7 @@ class AgentOutputSchema(BaseModel):
 
 
 class SynthesizerOutputSchema(BaseModel):
-    """Validated JSON schema for Evidence Synthesizer Agent output."""
+    """Validated JSON schema for Evidence Synthesizer Module output."""
 
     overall_assessment: str
     confidence_level: str

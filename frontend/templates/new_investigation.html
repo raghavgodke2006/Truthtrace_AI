@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% block title %}New Investigation — TruthTrace AI{% endblock %}
 {% block page_heading %}New Digital Evidence Investigation{% endblock %}
-{% block page_subheading %}Upload suspicious media, preserve cryptographic hashes, and launch multi-agent analysis{% endblock %}
+{% block page_subheading %}Upload suspicious media, preserve cryptographic hashes, and launch multi-module analysis{% endblock %}
 
 {% block head_scripts %}
 <script src="/static/js/new_investigation.js" defer></script>
 {% endblock %}
 
 {% block content %}
-<div class="alert alert-info">
-    <strong>Evidence Integrity Policy:</strong> Uploaded media is hashed (SHA-256) and stored read-only in the Evidence Vault. All forensic agents run on isolated working copies and never modify original files.
+    <div class="alert alert-info">
+    <strong>Evidence Integrity Policy:</strong> Uploaded media is hashed (SHA-256) and stored read-only in the Evidence Vault. All forensic modules run on isolated working copies and never modify original files.
 </div>
 
 <form id="new-investigation-form" class="card" data-max-upload-bytes="{{ max_upload_mb * 1024 * 1024 }}">
@@ -51,7 +51,7 @@
     <div id="upload-error" class="alert alert-warning" style="display:none;"></div>
 
     <div style="display:flex; gap:0.8rem; align-items:center;">
-        <button type="submit" class="btn btn-primary" id="submit-btn">Start Multi-Agent Investigation</button>
+        <button type="submit" class="btn btn-primary" id="submit-btn">Start Multi-Module Investigation</button>
         <span id="submit-status" style="color:var(--text-secondary); font-size:0.88rem;"></span>
     </div>
 </form>

@@ -42,7 +42,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=cfg.app_name,
         version="1.0.0",
-        description="Multi-Agent Deepfake Detection and Digital Evidence Investigation Platform",
+        description="Multi-Module Digital Media Forensics and Evidence Investigation Platform",
         lifespan=lifespan,
     )
 

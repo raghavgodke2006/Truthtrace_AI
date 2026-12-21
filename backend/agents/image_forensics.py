@@ -1,4 +1,4 @@
-"""Agent 1: Image Forensics Agent (handles standalone images and sampled video frames)."""
+"""Module 1: Image Forensics (handles standalone images and sampled video frames)."""
 
 from pathlib import Path
 from typing import Any, Dict, List
@@ -12,7 +12,7 @@ from backend.schemas.api_schemas import AgentOutputSchema
 
 class ImageForensicsAgent(BaseForensicAgent):
     agent_name = "image_forensics"
-    display_name = "Image Forensics Agent"
+    display_name = "Image Forensics Module"
 
     def run(self, ctx: AgentContext) -> AgentOutputSchema:
         logs: List[str] = []

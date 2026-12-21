@@ -260,7 +260,7 @@ def analyze_audio_file(audio_path: Path, output_dir: Path, prefix: str = "audio"
     limitations = [
         "Acoustic anomalies (abrupt transitions, noise-floor shifts, or high-frequency cutoffs) do NOT prove voice cloning or malicious splicing.",
         "Codec compression (MP3/AAC/Opus), microphone AGC, and room acoustics strongly affect spectral characteristics.",
-        "No validated local neural deepfake voice classifier is bundled; findings represent signal-level forensic measurements only.",
+        "No validated local neural voice-cloning classifier is bundled; findings represent signal-level forensic measurements only.",
     ]
 
     return {

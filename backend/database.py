@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 from typing import Generator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from backend.config import get_settings
@@ -66,6 +66,7 @@ def init_db() -> None:
     from backend.models import db_models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    _migrate_legacy_analyzer_table()
     with session_scope() as db:
         default_user = db.query(db_models.User).filter_by(username="local_analyst").first()
         if not default_user:
@@ -79,17 +80,56 @@ def init_db() -> None:
             )
 
 
+def _migrate_legacy_analyzer_table() -> None:
+    """Restore analyzer_results rows back into agent_results if present, keeping Module display names."""
+    with engine.begin() as conn:
+        analyzer_exists = conn.execute(
+            text("SELECT name FROM sqlite_master WHERE type='table' AND name='analyzer_results'")
+        ).fetchone()
+        if not analyzer_exists:
+            return
+        agent_count = conn.execute(text("SELECT COUNT(*) FROM agent_results")).scalar() or 0
+        if agent_count == 0:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO agent_results (
+                        id, investigation_id, agent_name, display_name, status,
+                        confidence_level, summary, output_json, logs, error_message,
+                        attempts, started_at, completed_at, duration_ms
+                    )
+                    SELECT
+                        id,
+                        investigation_id,
+                        analyzer_name,
+                        display_name,
+                        status,
+                        confidence_level,
+                        summary,
+                        output_json,
+                        logs,
+                        error_message,
+                        attempts,
+                        started_at,
+                        completed_at,
+                        duration_ms
+                    FROM analyzer_results
+                    """
+                )
+            )
+        conn.execute(text("DROP TABLE analyzer_results"))
+
+
 def create_database_backup(backup_dir: Path | None = None) -> Path:
     """Create a consistent online SQLite backup copy."""
     cfg = get_settings()
     target_dir = backup_dir or cfg.backups_dir
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    db_url = str(engine.url)
-    if not db_url.startswith("sqlite:///"):
-        raise RuntimeError("Database backup helper supports SQLite databases only.")
+    if engine.url.get_backend_name() != "sqlite" or not engine.url.database or engine.url.database == ":memory:":
+        raise RuntimeError("Database backup helper supports file-backed SQLite databases only.")
 
-    src_path = Path(db_url.replace("sqlite:///", "", 1))
+    src_path = Path(engine.url.database)
     if not src_path.is_absolute():
         src_path = (cfg.base_dir / src_path).resolve()
 

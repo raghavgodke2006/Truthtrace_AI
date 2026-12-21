@@ -110,7 +110,7 @@ class InvestigationJobWorker:
                 ).update(
                     {
                         AgentResult.status: "pending",
-                        AgentResult.error_message: "Worker restarted before this agent completed.",
+                        AgentResult.error_message: "Worker restarted before this module completed.",
                     },
                     synchronize_session=False,
                 )

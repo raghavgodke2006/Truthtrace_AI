@@ -1,6 +1,7 @@
 """Metadata extraction toolkit using ExifRead, Pillow, ExifTool (if available), and FFprobe/PyAV."""
 
 from datetime import datetime, timezone
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ import subprocess
 from typing import Any, Dict, List, Optional
 
 import exifread
+import imagehash
 from PIL import Image
 
 from backend.services.media_service import probe_media_streams, resolve_exiftool_executable
@@ -39,11 +41,18 @@ def extract_comprehensive_metadata(
     duration_seconds: Optional[float] = None
     file_format: Optional[str] = file_path.suffix.lstrip(".").upper() or None
 
-    # 1. Image EXIF via ExifRead & Pillow (including getexif & XMP/markers)
+    # 1. Image EXIF via ExifRead & Pillow (including getexif, XMP/markers, & embedded thumbnail)
+    embedded_thumb_bytes: Optional[bytes] = None
+    main_phash: Optional[str] = None
+    thumb_info: Dict[str, Any] = {"thumbnail_present": False}
+
     if media_type == "image":
         try:
             with file_path.open("rb") as f:
-                tags = exifread.process_file(f, details=False)
+                tags = exifread.process_file(f, details=True)
+                raw_thumb = tags.get("JPEGThumbnail")
+                if isinstance(raw_thumb, (bytes, bytearray)) and len(raw_thumb) > 32:
+                    embedded_thumb_bytes = bytes(raw_thumb)
                 for k, v in tags.items():
                     if str(k) != "JPEGThumbnail":
                         exif_dict[str(k)] = str(v)[:300]
@@ -54,6 +63,7 @@ def extract_comprehensive_metadata(
             with Image.open(file_path) as img:
                 dimensions = f"{img.width}x{img.height}"
                 file_format = img.format or file_format
+                main_phash = str(imagehash.phash(img.convert("RGB")))
                 raw_info = img.info or {}
                 for key in ("Software", "Artist", "Copyright", "DateTime", "dpi", "icc_profile", "comment", "XML:com.adobe.xmp"):
                     if key in raw_info:
@@ -70,6 +80,23 @@ def extract_comprehensive_metadata(
                         exif_dict.setdefault(f"EXIF:{tag_name}", str(val)[:300])
         except Exception as exc:
             extraction_errors.append(f"Pillow metadata extraction failed: {exc}")
+
+        if embedded_thumb_bytes and main_phash:
+            try:
+                with Image.open(BytesIO(embedded_thumb_bytes)) as t_img:
+                    thumb_phash = str(imagehash.phash(t_img.convert("RGB")))
+                    distance = int(
+                        imagehash.hex_to_hash(main_phash) - imagehash.hex_to_hash(thumb_phash)
+                    )
+                    thumb_info = {
+                        "thumbnail_present": True,
+                        "thumbnail_dimensions": f"{t_img.width}x{t_img.height}",
+                        "thumbnail_phash": thumb_phash,
+                        "main_phash": main_phash,
+                        "thumbnail_phash_distance": distance,
+                    }
+            except Exception as exc:
+                thumb_info = {"thumbnail_present": True, "thumbnail_decode_error": str(exc)}
 
     # 2. Optional ExifTool CLI if installed
     exiftool_exe = resolve_exiftool_executable()
@@ -191,6 +218,16 @@ def extract_comprehensive_metadata(
             "This may indicate post-processing or standard transcoding."
         )
 
+    thumb_dist = thumb_info.get("thumbnail_phash_distance")
+    if thumb_dist is not None and thumb_dist >= 12:
+        inconsistencies.append(
+            f"Embedded EXIF thumbnail differs significantly from main image (pHash distance={thumb_dist}), "
+            "which can occur when an image is edited or cropped without regenerating its EXIF thumbnail."
+        )
+
+    has_xmp_edit_history = "xmpmm:history" in combined_meta_text or "stevt:" in combined_meta_text
+    has_c2pa_manifest = "c2pa" in combined_meta_text or "jumbf" in combined_meta_text
+
     observations = [
         f"SHA-256 hash matches the stored evidence hash: {'yes' if sha256_matches else 'no'}.",
         f"File size: {stat_info.st_size} bytes; format={file_format or 'unknown'}; dimensions={dimensions or 'N/A'}; duration={duration_seconds if duration_seconds is not None else 'N/A'}s.",
@@ -219,6 +256,9 @@ def extract_comprehensive_metadata(
             "file_size_bytes": stat_info.st_size,
             "timestamps_found": timestamps_found,
             "software_mentions": software_mentions,
+            "has_xmp_edit_history": has_xmp_edit_history,
+            "has_c2pa_manifest": has_c2pa_manifest,
+            **thumb_info,
             "exiftool_used": bool(exiftool_exe),
             "exiftool_data": exiftool_data,
         },

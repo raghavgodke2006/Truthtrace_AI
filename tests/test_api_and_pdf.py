@@ -257,3 +257,15 @@ def test_ui_pages_render(client):
         r = client.get(route)
         assert r.status_code == 200
         assert "TruthTrace AI" in r.text
+
+
+def test_database_backup_endpoint(client):
+    from backend.config import get_settings
+
+    resp = client.post("/api/system/backup")
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["backup_created"] is True
+    assert payload["size_bytes"] > 0
+    backup_file = get_settings().backups_dir / payload["filename"]
+    assert backup_file.exists()

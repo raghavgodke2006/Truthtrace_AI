@@ -1,4 +1,4 @@
-"""Base forensic agent contract and execution context."""
+"""Base forensic module contract and execution context."""
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -10,7 +10,7 @@ from backend.schemas.api_schemas import AgentOutputSchema
 
 @dataclass
 class AgentContext:
-    """Immutable investigation context passed to each independent agent."""
+    """Immutable investigation context passed to each independent module."""
 
     investigation_id: str
     evidence_id: str
@@ -34,7 +34,7 @@ class AgentContext:
 
 
 class BaseForensicAgent(ABC):
-    """Abstract base class for independent forensic agents returning structured JSON."""
+    """Abstract base class for independent forensic modules returning structured JSON."""
 
     agent_name: str
     display_name: str

@@ -48,7 +48,7 @@ async def create_investigation(
     db: Session = Depends(get_db),
     actor: str = Depends(verify_api_access),
 ):
-    """Upload suspicious media, preserve original evidence, and launch multi-agent investigation."""
+    """Upload suspicious media, preserve original evidence, and launch multi-module investigation."""
     clean_title = (title or "").strip()
     if not clean_title:
         raise HTTPException(status_code=400, detail="Investigation title is required.")
@@ -93,7 +93,7 @@ async def create_investigation(
         status=inv.status,
         media_type=evidence.media_type,
         sha256_hash=evidence.sha256_hash,
-        message="Evidence preserved with SHA-256 hash. Multi-agent investigation queued.",
+        message="Evidence preserved with SHA-256 hash. Forensic investigation queued.",
     )
 
 
@@ -168,7 +168,7 @@ def get_investigation_detail(
     db: Session = Depends(get_db),
     _actor: str = Depends(verify_api_access),
 ):
-    """Return full forensic details, artifacts, agent findings, metadata, sources, and custody logs."""
+    """Return full forensic details, artifacts, module findings, metadata, sources, and custody logs."""
     inv = db.query(Investigation).filter_by(id=investigation_id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Investigation not found.")
@@ -467,7 +467,7 @@ def rerun_investigation(
     db: Session = Depends(get_db),
     actor: str = Depends(verify_api_access),
 ) -> Dict[str, str]:
-    """Re-run all forensic agents on preserved evidence without altering original evidence."""
+    """Re-run all forensic modules on preserved evidence without altering original evidence."""
     inv = db.query(Investigation).filter_by(id=investigation_id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Investigation not found.")

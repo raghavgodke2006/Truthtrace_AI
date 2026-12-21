@@ -1,1 +1,1 @@
-"""Five independent digital forensic agents and evidence synthesizer."""
+"""Five independent digital forensic modules and evidence synthesizer."""

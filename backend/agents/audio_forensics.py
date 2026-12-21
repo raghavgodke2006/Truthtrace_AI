@@ -1,4 +1,4 @@
-"""Agent 2: Audio Forensics Agent (handles standalone audio and extracted video audio tracks)."""
+"""Module 2: Audio Forensics (handles standalone audio and extracted video audio tracks)."""
 
 from typing import List
 
@@ -9,7 +9,7 @@ from backend.schemas.api_schemas import AgentOutputSchema
 
 class AudioForensicsAgent(BaseForensicAgent):
     agent_name = "audio_forensics"
-    display_name = "Audio Forensics Agent"
+    display_name = "Audio Forensics Module"
 
     def run(self, ctx: AgentContext) -> AgentOutputSchema:
         logs: List[str] = []

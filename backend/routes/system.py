@@ -34,7 +34,7 @@ def get_dashboard_summary(
     db: Session = Depends(get_db),
     _actor: str = Depends(verify_api_access),
 ) -> Dict[str, Any]:
-    """Return dashboard KPIs, recent investigations, agent activity counts, and Ollama status."""
+    """Return dashboard KPIs, recent investigations, module activity counts, and Ollama status."""
     total_investigations = db.query(Investigation).count()
     total_files = db.query(Evidence).count()
     completed = db.query(Investigation).filter(Investigation.status.in_(["completed", "partially_completed"])).count()
@@ -70,7 +70,7 @@ def get_dashboard_summary(
         "audio": db.query(Investigation).filter_by(media_type="audio").count(),
     }
 
-    # Latest status per agent across platform
+    # Latest status per module across platform
     agent_stats = {}
     for name in ("image_forensics", "audio_forensics", "metadata_analysis", "source_verification", "evidence_synthesizer"):
         latest = (

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Investigation {{ investigation_id }} — TruthTrace AI{% endblock %}
 {% block page_heading %}Forensic Investigation Workspace{% endblock %}
-{% block page_subheading %}Live multi-agent execution progress, technical visualizations, and synthesis report{% endblock %}
+{% block page_subheading %}Live multi-module execution progress, technical visualizations, and synthesis report{% endblock %}
 
 {% block head_scripts %}
 <script src="/static/js/investigation_detail.js" defer></script>
@@ -19,7 +19,7 @@
             </div>
             <div style="display:flex; gap:0.55rem; flex-wrap:wrap;">
                 <button class="btn btn-sm" id="verify-integrity-btn" type="button">Verify SHA-256 Integrity</button>
-                <button class="btn btn-sm" id="rerun-btn" type="button">Rerun Agents</button>
+                <button class="btn btn-sm" id="rerun-btn" type="button">Run</button>
                 <a class="btn btn-primary btn-sm" id="download-pdf-btn" href="/api/investigations/{{ investigation_id }}/report/download">Download PDF Report</a>
             </div>
         </div>
@@ -27,10 +27,10 @@
         <div id="integrity-banner" class="alert alert-info" style="display:none; margin-top:0.85rem;"></div>
     </div>
 
-    <!-- Live Agent Progress Pipeline -->
+    <!-- Live Module Progress Pipeline -->
     <section class="card" style="margin-bottom:1.25rem;">
         <div class="card-header">
-            <h3 class="card-title">Multi-Agent Execution Pipeline</h3>
+            <h3 class="card-title">Multi-Module Execution Pipeline</h3>
             <span id="live-status-pill" class="badge badge-neutral">Connecting...</span>
         </div>
         <div class="agent-grid" id="agent-pipeline-grid"></div>
@@ -50,7 +50,7 @@
                 <h3 class="card-title">Overall Evidence Assessment</h3>
             </div>
             <div id="assessment-box">
-                <p style="color:var(--text-secondary);">Waiting for Evidence Synthesizer Agent...</p>
+                <p style="color:var(--text-secondary);">Waiting for Evidence Synthesizer Module...</p>
             </div>
             <div style="height:210px; margin-top:1rem;">
                 <canvas id="indicatorChart"></canvas>
@@ -58,10 +58,10 @@
         </div>
     </div>
 
-    <!-- Agent-Wise Detailed Findings Tabs -->
+    <!-- Module-Wise Detailed Findings Tabs -->
     <section class="card">
         <div class="card-header">
-            <h3 class="card-title">Agent-Wise Forensic Findings &amp; Technical Measurements</h3>
+            <h3 class="card-title">Module-Wise Forensic Findings &amp; Technical Measurements</h3>
         </div>
         <div class="tabs" id="findings-tabs">
             <button class="tab-btn active" data-tab="tab-synthesis" type="button">Evidence Synthesizer</button>
